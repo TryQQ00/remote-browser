@@ -1,0 +1,410 @@
+# GENERATED FILE. Re-run scripts/render-compose.mjs after changing the slot count.
+name: remote-browser
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: deploy/docker/app.Dockerfile
+    image: remote-browser-app:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: ${APP_NODE_ENV:-production}
+      APP_PORT: "3000"
+      APP_HOST: 0.0.0.0
+      DATA_DIR: /app/data
+      WEB_DIST_DIR: /app/web
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in .env}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
+      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      BROWSER_SLOTS: "slot-1=ws://browser-1:7001,slot-2=ws://browser-2:7001,slot-3=ws://browser-3:7001,slot-4=ws://browser-4:7001,slot-5=ws://browser-5:7001"
+      APP_INTERNAL_URL: http://app:3000
+      START_URL: ${START_URL:-https://example.com/}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
+      USER_QUOTA_BYTES: ${USER_QUOTA_BYTES:-524288000}
+      FILE_RETENTION_DAYS: ${FILE_RETENTION_DAYS:-7}
+      LOGIN_WINDOW_MINUTES: ${LOGIN_WINDOW_MINUTES:-10}
+      LOGIN_MAX_FAILURES: ${LOGIN_MAX_FAILURES:-5}
+      LOGIN_LOCK_MINUTES: ${LOGIN_LOCK_MINUTES:-15}
+      IP_MAX_FAILURES: ${IP_MAX_FAILURES:-30}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      TRUST_PROXY: "true"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - rb-data:/app/data
+    networks:
+      - edge
+      - ctl-1
+      - ctl-2
+      - ctl-3
+      - ctl-4
+      - ctl-5
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    mem_limit: 512m
+    cpus: 0.75
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  browser-1:
+    build:
+      context: .
+      dockerfile: deploy/docker/browser-agent.Dockerfile
+    image: remote-browser-agent:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      AGENT_ID: slot-1
+      AGENT_HOST: 0.0.0.0
+      AGENT_PORT: "7001"
+      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      APP_INTERNAL_URL: http://app:3000
+      PROFILE_DIR: /profile
+      EGRESS_PROXY: http://egress-proxy:3128
+      IDLE_SUSPEND_MINUTES: ${IDLE_SUSPEND_MINUTES:-30}
+      MAX_FILE_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      BROWSER_LOCALE: ${BROWSER_LOCALE:-}
+      BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
+    volumes:
+      - browser-profile-1:/profile
+    networks:
+      - ctl-1
+      - egress-1
+    depends_on:
+      egress-proxy:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:7001/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /run:size=16m,mode=755
+    shm_size: 256m
+    pids_limit: 400
+    mem_limit: 1g
+    cpus: 0.75
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  browser-2:
+    build:
+      context: .
+      dockerfile: deploy/docker/browser-agent.Dockerfile
+    image: remote-browser-agent:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      AGENT_ID: slot-2
+      AGENT_HOST: 0.0.0.0
+      AGENT_PORT: "7001"
+      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      APP_INTERNAL_URL: http://app:3000
+      PROFILE_DIR: /profile
+      EGRESS_PROXY: http://egress-proxy:3128
+      IDLE_SUSPEND_MINUTES: ${IDLE_SUSPEND_MINUTES:-30}
+      MAX_FILE_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      BROWSER_LOCALE: ${BROWSER_LOCALE:-}
+      BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
+    volumes:
+      - browser-profile-2:/profile
+    networks:
+      - ctl-2
+      - egress-2
+    depends_on:
+      egress-proxy:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:7001/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /run:size=16m,mode=755
+    shm_size: 256m
+    pids_limit: 400
+    mem_limit: 1g
+    cpus: 0.75
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  browser-3:
+    build:
+      context: .
+      dockerfile: deploy/docker/browser-agent.Dockerfile
+    image: remote-browser-agent:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      AGENT_ID: slot-3
+      AGENT_HOST: 0.0.0.0
+      AGENT_PORT: "7001"
+      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      APP_INTERNAL_URL: http://app:3000
+      PROFILE_DIR: /profile
+      EGRESS_PROXY: http://egress-proxy:3128
+      IDLE_SUSPEND_MINUTES: ${IDLE_SUSPEND_MINUTES:-30}
+      MAX_FILE_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      BROWSER_LOCALE: ${BROWSER_LOCALE:-}
+      BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
+    volumes:
+      - browser-profile-3:/profile
+    networks:
+      - ctl-3
+      - egress-3
+    depends_on:
+      egress-proxy:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:7001/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /run:size=16m,mode=755
+    shm_size: 256m
+    pids_limit: 400
+    mem_limit: 1g
+    cpus: 0.75
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  browser-4:
+    build:
+      context: .
+      dockerfile: deploy/docker/browser-agent.Dockerfile
+    image: remote-browser-agent:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      AGENT_ID: slot-4
+      AGENT_HOST: 0.0.0.0
+      AGENT_PORT: "7001"
+      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      APP_INTERNAL_URL: http://app:3000
+      PROFILE_DIR: /profile
+      EGRESS_PROXY: http://egress-proxy:3128
+      IDLE_SUSPEND_MINUTES: ${IDLE_SUSPEND_MINUTES:-30}
+      MAX_FILE_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      BROWSER_LOCALE: ${BROWSER_LOCALE:-}
+      BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
+    volumes:
+      - browser-profile-4:/profile
+    networks:
+      - ctl-4
+      - egress-4
+    depends_on:
+      egress-proxy:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:7001/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /run:size=16m,mode=755
+    shm_size: 256m
+    pids_limit: 400
+    mem_limit: 1g
+    cpus: 0.75
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  browser-5:
+    build:
+      context: .
+      dockerfile: deploy/docker/browser-agent.Dockerfile
+    image: remote-browser-agent:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      AGENT_ID: slot-5
+      AGENT_HOST: 0.0.0.0
+      AGENT_PORT: "7001"
+      AGENT_SHARED_SECRET: ${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
+      INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      APP_INTERNAL_URL: http://app:3000
+      PROFILE_DIR: /profile
+      EGRESS_PROXY: http://egress-proxy:3128
+      IDLE_SUSPEND_MINUTES: ${IDLE_SUSPEND_MINUTES:-30}
+      MAX_FILE_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      BROWSER_LOCALE: ${BROWSER_LOCALE:-}
+      BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
+    volumes:
+      - browser-profile-5:/profile
+    networks:
+      - ctl-5
+      - egress-5
+    depends_on:
+      egress-proxy:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:7001/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /run:size=16m,mode=755
+    shm_size: 256m
+    pids_limit: 400
+    mem_limit: 1g
+    cpus: 0.75
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  egress-proxy:
+    build:
+      context: .
+      dockerfile: deploy/docker/egress-proxy.Dockerfile
+    image: remote-browser-egress:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    networks:
+      - public
+      - egress-1
+      - egress-2
+      - egress-3
+      - egress-4
+      - egress-5
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    mem_limit: 512m
+    cpus: 0.25
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+networks:
+  edge: {}
+  public: {}
+  ctl-1:
+    internal: true
+  ctl-2:
+    internal: true
+  ctl-3:
+    internal: true
+  ctl-4:
+    internal: true
+  ctl-5:
+    internal: true
+  egress-1:
+    internal: true
+  egress-2:
+    internal: true
+  egress-3:
+    internal: true
+  egress-4:
+    internal: true
+  egress-5:
+    internal: true
+
+volumes:
+  rb-data: {}
+  browser-profile-1: {}
+  browser-profile-2: {}
+  browser-profile-3: {}
+  browser-profile-4: {}
+  browser-profile-5: {}

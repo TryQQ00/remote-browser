@@ -1,0 +1,436 @@
+import { createHmac, randomUUID } from "node:crypto";
+import type { FastifyBaseLogger } from "fastify";
+import WebSocket, { type RawData } from "ws";
+import {
+  agentEventSchema,
+  clientMessageSchema,
+  type AgentCommand,
+  type ClientMessage,
+  type FileInfo,
+  WS_CLOSE_INTERNAL_ERROR,
+  WS_CLOSE_REPLACED,
+} from "@rb/protocol";
+import type { AppConfig, SlotConfig } from "./config.js";
+import type { AgentClient } from "./agents.js";
+import type { AuthContext, Store, WorkspaceRecord } from "./store.js";
+import type { FileService } from "./files.js";
+import type { TrafficCounter } from "./traffic.js";
+import type { ErrorReporter } from "./errorReporter.js";
+import type { EnsuredWorkspace } from "./workspaces.js";
+
+interface Bridge {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  authSessionId: string;
+  workspace: WorkspaceRecord;
+  slot: SlotConfig;
+  clientSocket: WebSocket;
+  agentSocket: WebSocket | null;
+  agentReady: boolean;
+  pending: AgentCommand[];
+  connectedAt: number;
+  lastActivityAt: number;
+  remoteAddress: string;
+  closed: boolean;
+  errorQueued: boolean;
+}
+
+export interface ConnectionInfo {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  authSessionId: string;
+  workspaceId: string;
+  slotId: string;
+  connectedAt: number;
+  lastActivityAt: number;
+  remoteAddress: string;
+  agentReady: boolean;
+}
+
+function rawDataToBuffer(data: RawData): Buffer {
+  if (Buffer.isBuffer(data)) return data;
+  if (Array.isArray(data)) return Buffer.concat(data);
+  return Buffer.from(data);
+}
+
+function isOpen(socket: WebSocket | null): boolean {
+  return socket?.readyState === WebSocket.OPEN;
+}
+
+export class ConnectionManager {
+  private readonly bridges = new Map<string, Bridge>();
+  private readonly lastPersistedActivity = new Map<string, number>();
+  private readonly lastPersistedWorkspace = new Map<string, number>();
+
+  constructor(
+    private readonly config: AppConfig,
+    private readonly store: Store,
+    private readonly agents: AgentClient,
+    private readonly files: FileService,
+    private readonly traffic: TrafficCounter,
+    private readonly errors: ErrorReporter,
+    private readonly logger: FastifyBaseLogger,
+  ) {}
+
+  start(clientSocket: WebSocket, auth: AuthContext, ensured: EnsuredWorkspace, remoteAddress: string): void {
+    // Only one controlling connection per employee. A new connection supersedes
+    // the previous one, which also makes reconnects after a network drop clean.
+    const existing = this.bridges.get(auth.user.id);
+    if (existing) {
+      this.closeBridge(existing, WS_CLOSE_REPLACED, "Заменено новым подключением", false);
+    }
+
+    const now = Date.now();
+    const bridge: Bridge = {
+      id: randomUUID(),
+      userId: auth.user.id,
+      username: auth.user.username,
+      displayName: auth.user.display_name,
+      authSessionId: auth.session.id,
+      workspace: ensured.workspace,
+      slot: ensured.slot,
+      clientSocket,
+      agentSocket: null,
+      agentReady: false,
+      pending: [],
+      connectedAt: now,
+      lastActivityAt: now,
+      remoteAddress,
+      closed: false,
+      errorQueued: false,
+    };
+    this.bridges.set(bridge.userId, bridge);
+    this.persistActivity(bridge, true);
+    this.attachClient(bridge);
+    this.connectAgent(bridge, ensured.wipeProfile);
+  }
+
+  private connectAgent(bridge: Bridge, wipeProfile: boolean): void {
+    const agentSocket = this.agents.connect(bridge.slot);
+    bridge.agentSocket = agentSocket;
+
+    agentSocket.on("open", () => {
+      if (bridge.closed) {
+        agentSocket.close(1000);
+        return;
+      }
+      agentSocket.send(
+        JSON.stringify({
+          type: "init",
+          workspaceId: bridge.workspace.id,
+          userId: bridge.userId,
+          workspaceToken: this.tokenForWorkspace(bridge.workspace.id),
+          wipeProfile,
+          startUrl: this.config.startUrl,
+        } satisfies AgentCommand),
+      );
+    });
+
+    agentSocket.on("message", (data, isBinary) => {
+      if (bridge.closed) return;
+      if (isBinary) {
+        const buffer = rawDataToBuffer(data);
+        if (buffer.length === 0) return;
+        if (isOpen(bridge.clientSocket)) {
+          bridge.clientSocket.send(buffer, { binary: true });
+          this.traffic.addOut(buffer.length);
+        }
+        return;
+      }
+      const text = data.toString();
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(text);
+      } catch {
+        return;
+      }
+      const parsed = agentEventSchema.safeParse(parsedJson);
+      if (!parsed.success) return;
+      const event = parsed.data;
+      if (event.type === "ready") {
+        bridge.agentReady = true;
+      }
+      if (event.type === "error") {
+        this.errors.report({
+          source: "browser-agent",
+          code: event.code,
+          message: event.message,
+          severity: "warning",
+          userId: bridge.userId,
+          username: bridge.username,
+        });
+      }
+      this.sendClientJson(bridge, event);
+      if (event.type === "ready") {
+        this.flushPending(bridge);
+      }
+    });
+
+    agentSocket.on("close", (code) => {
+      if (bridge.closed) return;
+      if (this.bridges.get(bridge.userId) !== bridge) return;
+      this.logger.warn({ code, slot: bridge.slot.id }, "browser agent connection closed");
+      bridge.closed = true;
+      this.bridges.delete(bridge.userId);
+      if (isOpen(bridge.clientSocket) && !bridge.errorQueued) {
+        bridge.errorQueued = true;
+        this.sendClientJson(bridge, {
+          type: "error",
+          code: "browser_disconnected",
+          message: "Соединение с браузером потеряно, выполняется переподключение",
+        });
+        bridge.clientSocket.close(WS_CLOSE_INTERNAL_ERROR, "browser_disconnected");
+      }
+    });
+
+    agentSocket.on("error", () => {
+      // The close event performs cleanup. Error details are deliberately not
+      // logged here: they can contain URLs from the remote session.
+    });
+  }
+
+  private attachClient(bridge: Bridge): void {
+    const socket = bridge.clientSocket;
+    socket.on("message", (data, isBinary) => {
+      if (bridge.closed) return;
+      if (isBinary) {
+        bridge.clientSocket.close(1003, "binary_not_supported");
+        return;
+      }
+      const text = data.toString();
+      this.traffic.addIn(text.length);
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(text);
+      } catch {
+        this.sendClientJson(bridge, {
+          type: "error",
+          code: "invalid_message",
+          message: "Некорректное сообщение",
+        });
+        return;
+      }
+      const parsed = clientMessageSchema.safeParse(parsedJson);
+      if (!parsed.success) {
+        this.sendClientJson(bridge, {
+          type: "error",
+          code: "invalid_message",
+          message: "Некорректное сообщение",
+        });
+        return;
+      }
+      const command = this.normalizeClientMessage(bridge, parsed.data);
+      if (!command) return;
+      bridge.lastActivityAt = Date.now();
+      this.persistActivity(bridge, false);
+      if (!bridge.agentReady) {
+        if (bridge.pending.length >= 200) {
+          this.sendClientJson(bridge, {
+            type: "error",
+            code: "browser_not_ready",
+            message: "Браузер ещё запускается",
+          });
+          return;
+        }
+        bridge.pending.push(command);
+        return;
+      }
+      this.sendToAgent(bridge, command);
+    });
+
+    socket.on("close", () => {
+      this.removeBridge(bridge);
+    });
+
+    socket.on("error", () => {
+      this.removeBridge(bridge);
+    });
+  }
+
+  private normalizeClientMessage(bridge: Bridge, message: ClientMessage): AgentCommand | null {
+    if (message.type === "filechooser.select") {
+      if (message.fileId === null) {
+        return { type: "filechooser.select", chooserId: message.chooserId, fileId: null };
+      }
+      try {
+        const file = this.files.getOwnedFile(message.fileId, bridge.userId);
+        if (file.expires_at <= new Date().toISOString()) {
+          throw new Error("expired");
+        }
+        return {
+          type: "filechooser.select",
+          chooserId: message.chooserId,
+          fileId: file.id,
+          fileName: file.name,
+        };
+      } catch {
+        this.sendClientJson(bridge, {
+          type: "error",
+          code: "file_unavailable",
+          message: "Выбранный файл недоступен",
+        });
+        return { type: "filechooser.select", chooserId: message.chooserId, fileId: null };
+      }
+    }
+    return message;
+  }
+
+  private sendToAgent(bridge: Bridge, command: AgentCommand): void {
+    if (!isOpen(bridge.agentSocket)) return;
+    const encoded = JSON.stringify(command);
+    try {
+      bridge.agentSocket?.send(encoded);
+    } catch {
+      // The close handler will report the disconnect.
+    }
+  }
+
+  private flushPending(bridge: Bridge): void {
+    if (!isOpen(bridge.agentSocket)) return;
+    const pending = bridge.pending;
+    bridge.pending = [];
+    for (const command of pending) {
+      this.sendToAgent(bridge, command);
+    }
+  }
+
+  private sendClientJson(bridge: Bridge, event: object): void {
+    if (!isOpen(bridge.clientSocket)) return;
+    const encoded = JSON.stringify(event);
+    try {
+      bridge.clientSocket.send(encoded);
+      this.traffic.addOut(encoded.length);
+    } catch {
+      // The close handler will clean up.
+    }
+  }
+
+  notifyFileAdded(userId: string, file: FileInfo): void {
+    const bridge = this.bridges.get(userId);
+    if (!bridge) return;
+    this.sendClientJson(bridge, { type: "fileAdded", file });
+  }
+
+  listConnections(): ConnectionInfo[] {
+    return Array.from(this.bridges.values()).map((bridge) => ({
+      id: bridge.id,
+      userId: bridge.userId,
+      username: bridge.username,
+      displayName: bridge.displayName,
+      authSessionId: bridge.authSessionId,
+      workspaceId: bridge.workspace.id,
+      slotId: bridge.slot.id,
+      connectedAt: bridge.connectedAt,
+      lastActivityAt: bridge.lastActivityAt,
+      remoteAddress: bridge.remoteAddress,
+      agentReady: bridge.agentReady,
+    }));
+  }
+
+  terminateConnection(connectionId: string, code: number, reason: string): boolean {
+    const bridge = Array.from(this.bridges.values()).find((entry) => entry.id === connectionId);
+    if (!bridge) return false;
+    this.closeBridge(bridge, code, reason, true);
+    return true;
+  }
+
+  terminateUserConnections(userId: string, code: number, reason: string): void {
+    const bridge = this.bridges.get(userId);
+    if (bridge) this.closeBridge(bridge, code, reason, true);
+  }
+
+  terminateAuthSessionConnections(authSessionId: string, code: number, reason: string): void {
+    for (const bridge of Array.from(this.bridges.values())) {
+      if (bridge.authSessionId === authSessionId) {
+        this.closeBridge(bridge, code, reason, true);
+      }
+    }
+  }
+
+  terminateOtherSessionConnections(userId: string, keepAuthSessionId: string, code: number, reason: string): void {
+    const bridge = this.bridges.get(userId);
+    if (bridge && bridge.authSessionId !== keepAuthSessionId) {
+      this.closeBridge(bridge, code, reason, true);
+    }
+  }
+
+  hasConnections(userId: string): boolean {
+    return this.bridges.has(userId);
+  }
+
+  private closeBridge(bridge: Bridge, clientCode: number, reason: string, remove: boolean): void {
+    if (bridge.closed) return;
+    bridge.closed = true;
+    if (remove && this.bridges.get(bridge.userId) === bridge) {
+      this.bridges.delete(bridge.userId);
+    }
+    try {
+      if (isOpen(bridge.clientSocket)) {
+        bridge.clientSocket.close(clientCode, reason);
+      }
+    } catch {
+      // ignore
+    }
+    try {
+      bridge.agentSocket?.close(1000, "client_closed");
+    } catch {
+      // ignore
+    }
+    bridge.pending = [];
+  }
+
+  private removeBridge(bridge: Bridge): void {
+    if (this.bridges.get(bridge.userId) === bridge) {
+      this.bridges.delete(bridge.userId);
+    }
+    if (bridge.closed) return;
+    bridge.closed = true;
+    bridge.pending = [];
+    try {
+      bridge.agentSocket?.close(1000, "client_closed");
+    } catch {
+      // ignore
+    }
+  }
+
+  private persistActivity(bridge: Bridge, force: boolean): void {
+    const now = Date.now();
+    const last = this.lastPersistedActivity.get(bridge.userId) ?? 0;
+    if (force || now - last > 30_000) {
+      this.lastPersistedActivity.set(bridge.userId, now);
+      try {
+        this.store.touchUserActivity(bridge.userId);
+      } catch {
+        // Activity timestamps are informational; do not break the session.
+      }
+    }
+    const lastWorkspace = this.lastPersistedWorkspace.get(bridge.workspace.id) ?? 0;
+    if (force || now - lastWorkspace > 30_000) {
+      this.lastPersistedWorkspace.set(bridge.workspace.id, now);
+      try {
+        this.store.touchWorkspace(bridge.workspace.id);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private tokenForWorkspace(workspaceId: string): string {
+    // WorkspaceService derives the same capability token from this server-side
+    // secret, so it never needs to be stored in the database.
+    return createHmac("sha256", this.config.internalApiSecret)
+      .update(`workspace:${workspaceId}`)
+      .digest("base64url");
+  }
+
+  closeAll(code = 1001, reason = "server_shutdown"): void {
+    for (const bridge of Array.from(this.bridges.values())) {
+      this.closeBridge(bridge, code, reason, false);
+    }
+    this.bridges.clear();
+  }
+}

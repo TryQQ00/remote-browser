@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Remote Browser backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=600
+Persistent=true
+Unit=remote-browser-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,293 @@
+import type {
+  ClientMessage,
+  ServerEvent,
+} from "@rb/protocol";
+import { ApiError, apiRequest } from "./api";
+
+export type ConnectionStatus = "connecting" | "reconnecting" | "connected" | "error";
+
+export interface ConnectionCallbacks {
+  onEvent: (event: ServerEvent) => void;
+  onFrame: (data: ArrayBuffer) => void;
+  onStatus: (status: ConnectionStatus, message: string | null) => void;
+  onAuthExpired: () => void;
+  onAuthRefresh: () => void;
+}
+
+interface PendingCopy {
+  resolve: (text: string | null) => void;
+  timer: number;
+}
+
+function newRequestId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function websocketUrl(): string {
+  const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${scheme}//${window.location.host}/ws`;
+}
+
+/**
+ * Owns one WebSocket to the application. Tickets are requested with the
+ * session cookie + CSRF token and sent as the first WebSocket message, never
+ * in a URL, so access logs do not receive credentials.
+ */
+export class BrowserConnection {
+  private ws: WebSocket | null = null;
+  private running = false;
+  private ready = false;
+  private attempt = 0;
+  private reconnectTimer: number | null = null;
+  private connectTimer: number | null = null;
+  private pendingCopies = new Map<string, PendingCopy>();
+
+  constructor(private readonly callbacks: ConnectionCallbacks) {}
+
+  get isReady(): boolean {
+    return this.ready;
+  }
+
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.attempt = 0;
+    void this.connect();
+  }
+
+  stop(): void {
+    this.running = false;
+    this.ready = false;
+    this.clearTimers();
+    const ws = this.ws;
+    this.ws = null;
+    if (ws) {
+      try {
+        ws.close(1000, "client_closed");
+      } catch {
+        // ignore
+      }
+    }
+    this.resolvePendingCopies(null);
+  }
+
+  reconnectNow(): void {
+    if (!this.running) {
+      this.running = true;
+      this.attempt = 0;
+    }
+    this.ready = false;
+    this.clearTimers();
+    const ws = this.ws;
+    this.ws = null;
+    if (ws) {
+      try {
+        ws.close(1000, "manual_reconnect");
+      } catch {
+        // ignore
+      }
+    }
+    this.resolvePendingCopies(null);
+    void this.connect();
+  }
+
+  send(message: ClientMessage): boolean {
+    if (!this.ready || !this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      this.ws.send(JSON.stringify(message));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  requestCopy(action: "copy" | "cut"): Promise<string | null> {
+    if (!this.ready) return Promise.resolve(null);
+    const requestId = newRequestId();
+    return new Promise<string | null>((resolve) => {
+      const timer = window.setTimeout(() => {
+        this.pendingCopies.delete(requestId);
+        resolve(null);
+      }, 6000);
+      this.pendingCopies.set(requestId, { resolve, timer });
+      const sent = this.send({ type: action === "copy" ? "clipboard.copy" : "clipboard.cut", requestId });
+      if (!sent) {
+        window.clearTimeout(timer);
+        this.pendingCopies.delete(requestId);
+        resolve(null);
+      }
+    });
+  }
+
+  private setStatus(status: ConnectionStatus, message: string | null = null): void {
+    this.callbacks.onStatus(status, message);
+  }
+
+  private clearTimers(): void {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.connectTimer !== null) {
+      window.clearTimeout(this.connectTimer);
+      this.connectTimer = null;
+    }
+  }
+
+  private async connect(): Promise<void> {
+    if (!this.running) return;
+    this.setStatus(this.attempt === 0 ? "connecting" : "reconnecting");
+    let ticket: string;
+    try {
+      const response = await apiRequest<{ ticket: string }>("/api/workspace/ws-ticket", {
+        method: "POST",
+      });
+      ticket = response.ticket;
+    } catch (error) {
+      if (!this.running) return;
+      if (error instanceof ApiError) {
+        if (error.status === 401) {
+          this.running = false;
+          this.callbacks.onAuthExpired();
+          return;
+        }
+        if (error.status === 403) {
+          this.running = false;
+          this.setStatus("error", error.message);
+          this.callbacks.onAuthRefresh();
+          return;
+        }
+        if (error.status === 503) {
+          this.setStatus("reconnecting", error.message);
+          this.scheduleReconnect(10_000);
+          return;
+        }
+      }
+      this.setStatus("error", error instanceof Error ? error.message : "Не удалось подключиться");
+      this.scheduleReconnect(5_000);
+      return;
+    }
+    if (!this.running) return;
+
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(websocketUrl());
+      ws.binaryType = "arraybuffer";
+    } catch {
+      this.scheduleReconnect(3_000);
+      return;
+    }
+    this.ws = ws;
+    this.connectTimer = window.setTimeout(() => {
+      if (this.ws === ws && !this.ready) {
+        try {
+          ws.close();
+        } catch {
+          // ignore
+        }
+      }
+    }, 60_000);
+
+    ws.onopen = () => {
+      if (this.ws !== ws) return;
+      try {
+        ws.send(JSON.stringify({ type: "auth", ticket }));
+      } catch {
+        ws.close();
+      }
+    };
+    ws.onmessage = (event) => {
+      if (this.ws !== ws) return;
+      if (typeof event.data === "string") {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (!parsed || typeof parsed !== "object") return;
+        const message = parsed as ServerEvent;
+        if (message.type === "ready") {
+          this.ready = true;
+          this.attempt = 0;
+          if (this.connectTimer !== null) {
+            window.clearTimeout(this.connectTimer);
+            this.connectTimer = null;
+          }
+          this.setStatus("connected");
+        }
+        if (message.type === "clipboardResult") {
+          const pending = this.pendingCopies.get(message.requestId);
+          if (pending) {
+            window.clearTimeout(pending.timer);
+            this.pendingCopies.delete(message.requestId);
+            pending.resolve(message.text);
+          }
+          return;
+        }
+        this.callbacks.onEvent(message);
+        return;
+      }
+      if (event.data instanceof ArrayBuffer) {
+        this.callbacks.onFrame(event.data);
+      }
+    };
+    ws.onerror = () => {
+      // onclose handles retry and status changes.
+    };
+    ws.onclose = (event) => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      this.ready = false;
+      if (this.connectTimer !== null) {
+        window.clearTimeout(this.connectTimer);
+        this.connectTimer = null;
+      }
+      this.resolvePendingCopies(null);
+      if (!this.running) return;
+      this.handleClose(event.code);
+    };
+  }
+
+  private handleClose(code: number): void {
+    if (code === 4001) {
+      this.setStatus("error", "Рабочее пространство открыто в другом окне. Нажмите «Переподключиться», чтобы продолжить здесь.");
+      return;
+    }
+    if (code === 4002 || code === 4003 || code === 4004) {
+      this.running = false;
+      this.setStatus("error", "Сеанс завершён. Войдите снова.");
+      this.callbacks.onAuthExpired();
+      return;
+    }
+    if (code === 4005) {
+      this.setStatus("error", "Нет свободных рабочих мест. Попробуйте позже.");
+      return;
+    }
+    const attempt = this.attempt + 1;
+    this.attempt = Math.min(attempt, 6);
+    const delay = Math.min(15_000, 1_000 * 2 ** (this.attempt - 1));
+    this.setStatus("reconnecting");
+    this.scheduleReconnect(delay);
+  }
+
+  private scheduleReconnect(delay: number): void {
+    if (!this.running) return;
+    if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.connect();
+    }, delay);
+  }
+
+  private resolvePendingCopies(value: string | null): void {
+    for (const pending of this.pendingCopies.values()) {
+      window.clearTimeout(pending.timer);
+      pending.resolve(value);
+    }
+    this.pendingCopies.clear();
+  }
+}

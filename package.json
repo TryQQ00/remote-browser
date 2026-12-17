@@ -1,0 +1,29 @@
+{
+  "name": "remote-browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Self-hosted multi-user remote browser service",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "workspaces": [
+    "packages/protocol",
+    "apps/server",
+    "apps/web",
+    "services/browser-agent"
+  ],
+  "scripts": {
+    "build": "npm run build -w @rb/protocol && npm run build -w @rb/server && npm run build -w @rb/web && npm run build -w @rb/browser-agent",
+    "build:protocol": "npm run build -w @rb/protocol",
+    "dev:server": "npm run dev -w @rb/server",
+    "dev:web": "npm run dev -w @rb/web",
+    "dev:agent": "npm run dev -w @rb/browser-agent",
+    "typecheck": "npm run typecheck -w @rb/protocol && npm run typecheck -w @rb/server && npm run typecheck -w @rb/web && npm run typecheck -w @rb/browser-agent",
+    "test": "npm run test -w @rb/server && npm run test -w @rb/browser-agent"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}

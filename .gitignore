@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.log
+.env
+.env.*
+!.env.example
+.local-test/
+.research/
+apps/**/vite.config.js
+apps/**/vite.config.d.ts
+playwright-report/
+test-results/
+deploy/.env
+backups/
+deploy/certs/
+coverage/

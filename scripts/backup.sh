@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if [[ $EUID -ne 0 ]]; then
+  echo "Run this backup script as root so the snapshot cannot be read by the app user." >&2
+  exit 1
+fi
+
+if [[ ! -f .env ]]; then
+  echo ".env is missing." >&2
+  exit 1
+fi
+
+umask 077
+install -d -m 700 -o root -g root backups
+
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+snapshot="db-${stamp}.sqlite"
+tmp_name=".backup-${stamp}.sqlite"
+
+cleanup() {
+  docker compose exec -T app rm -f "/app/data/${tmp_name}" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+gzip_path="backups/${snapshot}"
+
+# Run as the same unprivileged user as the server. The temporary snapshot
+# lives in the data volume and is immediately copied out to the root-only
+# host backup directory.
+docker compose exec -T app \
+  node apps/server/dist/cli.js backup --out "/app/data/${tmp_name}"
+docker compose cp "app:/app/data/${tmp_name}" "${gzip_path}"
+docker compose exec -T app rm -f "/app/data/${tmp_name}"
+
+gzip -9 -- "${gzip_path}"
+
+tar -czf "backups/config-${stamp}.tar.gz" \
+  .env \
+  docker-compose.yml \
+  deploy
+
+if docker compose exec -T app test -d /app/data/files; then
+  docker compose exec -T app tar -C /app/data -czf - files \
+    > "backups/files-${stamp}.tar.gz"
+fi
+
+chmod 600 backups/*
+
+keep_days="${KEEP_DAYS:-14}"
+find backups -maxdepth 1 -type f \
+  \( -name 'db-*.sqlite.gz' -o -name 'files-*.tar.gz' -o -name 'config-*.tar.gz' \) \
+  -mtime "+${keep_days}" -delete
+
+echo "Backup complete: db-${stamp}.sqlite.gz, config-${stamp}.tar.gz and files-${stamp}.tar.gz"
+echo "Backups are root-only in $(pwd)/backups. Copy them offsite in encrypted form."
