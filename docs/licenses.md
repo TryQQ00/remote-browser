@@ -21,6 +21,7 @@
 | `mime-types` | определение MIME | MIT |
 | `@node-rs/argon2` | Argon2id для паролей | MIT |
 | Playwright | управление Chromium | Apache-2.0 |
+| grammY | Telegram Bot API-клиент и long polling | MIT |
 | Chromium (в образе Playwright) | браузер | BSD-style и сторонние лицензии внутри Chromium |
 | Squid | egress-прокси | GPL-2.0-or-later |
 | Nginx | TLS-терминация и reverse proxy на хосте | BSD-2-Clause |
@@ -65,5 +66,5 @@
 4. Проверить условия Anthropic отдельно — см.
    [claude-compliance.md](claude-compliance.md).
 
-Последнее обновление перечня: 17.12.2026. Это техническая памятка, а не юридическая
+Последнее обновление перечня: 18.12.2026. Это техническая памятка, а не юридическая
 консультация.

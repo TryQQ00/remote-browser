@@ -1,0 +1,15 @@
+[Unit]
+Description=Renew Remote Browser TLS certificates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/remote-browser
+ExecStart=/bin/bash /opt/remote-browser/scripts/renew-certificates.sh
+Nice=10
+TimeoutStartSec=10min
+
+[Install]
+WantedBy=multi-user.target

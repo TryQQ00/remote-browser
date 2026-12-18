@@ -36,7 +36,7 @@ if (!Number.isInteger(slots) || slots < 1 || slots > 32) {
 
 const slotIds = Array.from({ length: slots }, (_, index) => index + 1);
 const browserSlots = slotIds.map((number) => `slot-${number}=ws://browser-${number}:7001`).join(",");
-const appNetworks = ["edge", ...slotIds.map((number) => `ctl-${number}`)];
+const appNetworks = ["edge", "bot-ctl", ...slotIds.map((number) => `ctl-${number}`)];
 const proxyNetworks = ["public", ...slotIds.map((number) => `egress-${number}`)];
 
 const appNetworkYaml = appNetworks.map((name) => `      - ${name}`).join("\n");
@@ -105,6 +105,7 @@ const browserServices = slotIds
 const networkDefinitions = [
   "  edge: {}",
   "  public: {}",
+  "  bot-ctl:\n    internal: true",
   ...slotIds.map((number) => `  ctl-${number}:\n    internal: true`),
   ...slotIds.map((number) => `  egress-${number}:\n    internal: true`),
 ].join("\n");
@@ -139,9 +140,13 @@ services:
       WEB_DIST_DIR: /app/web
       PUBLIC_ORIGIN: \${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN in .env}
       COOKIE_SECURE: \${COOKIE_SECURE:-true}
-      SESSION_TTL_HOURS: \${SESSION_TTL_HOURS:-12}
+      SESSION_TTL_HOURS: \${SESSION_TTL_HOURS:-168}
       AGENT_SHARED_SECRET: \${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
       INTERNAL_API_SECRET: \${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      BOT_INTERNAL_SECRET: \${BOT_INTERNAL_SECRET:?set BOT_INTERNAL_SECRET in .env}
+      TELEGRAM_BOT_USERNAME: \${TELEGRAM_BOT_USERNAME:-}
+      MAGIC_LINK_TTL_MINUTES: \${MAGIC_LINK_TTL_MINUTES:-5}
+      TELEGRAM_INVITE_TTL_MINUTES: \${TELEGRAM_INVITE_TTL_MINUTES:-1440}
       BROWSER_SLOTS: "${browserSlots}"
       APP_INTERNAL_URL: http://app:3000
       START_URL: \${START_URL:-https://example.com/}
@@ -177,6 +182,54 @@ ${appNetworkYaml}
       - /tmp:size=64m,mode=1777
     mem_limit: 512m
     cpus: 0.75
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  bot:
+    build:
+      context: .
+      dockerfile: deploy/docker/telegram-bot.Dockerfile
+    image: remote-browser-bot:\${IMAGE_TAG:-local}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      TELEGRAM_BOT_TOKEN: \${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: \${TELEGRAM_BOT_USERNAME:-}
+      TELEGRAM_ADMIN_ID: \${TELEGRAM_ADMIN_ID:-}
+      APP_INTERNAL_URL: http://app:3000
+      BOT_INTERNAL_SECRET: \${BOT_INTERNAL_SECRET:?set BOT_INTERNAL_SECRET in .env}
+      TELEGRAM_API_ROOT: \${TELEGRAM_API_ROOT:-https://api.telegram.org}
+      BOT_HEALTH_PORT: "8081"
+      BOT_HEALTH_HOST: "127.0.0.1"
+      LOG_LEVEL: \${LOG_LEVEL:-info}
+    networks:
+      - bot-ctl
+      - public
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8081/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    mem_limit: 256m
+    cpus: 0.25
+    pids_limit: 128
     cap_drop:
       - ALL
     security_opt:

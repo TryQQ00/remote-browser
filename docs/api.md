@@ -1,6 +1,6 @@
 # API и WebSocket-протокол
 
-Базовый URL — `https://<домен>`. Все ответы — JSON, кроме бинарных кадров и
+Базовый URL — `https://<публичный-IP-или-домен>`. Все ответы — JSON, кроме бинарных кадров и
 скачивания файлов. CORS не включён: UI работает с того же origin.
 
 Ошибки:
@@ -54,11 +54,16 @@ CSRF-токен возвращается в ответе входа и `/api/aut
 Доступен без входа и возвращает:
 
 ```json
-{ "user": null, "csrfToken": null }
+{ "user": null, "csrfToken": null, "telegramBotUsername": "my_bot" }
 ```
 
 Для активной сессии — объект пользователя и CSRF. Это позволяет странице входа не
-получать 401 при первой загрузке.
+получать 401 при первой загрузке. `telegramBotUsername` (или `null`) показывает
+имя бота в интерфейсе входа и на странице Magic Link.
+
+У Telegram-сессии `mustChangePassword` равен `false`: первичная смена временного
+пароля относится только к парольному входу. Для парольной сессии флаг остаётся
+прежним и блокирует доступ к рабочему месту до смены пароля.
 
 ### `POST /api/auth/logout`
 
@@ -72,6 +77,60 @@ CSRF-токен возвращается в ответе входа и `/api/aut
 
 Требует сессию и CSRF. Проверяет текущий пароль, политику и запрет повторного
 использования; отзывает остальные сессии. Возвращает `204`. Текущая сессия остаётся.
+
+### `POST /api/auth/magic-link/consume`
+
+Публичное погашение одноразовой ссылки. CSRF-заголовок не требуется: запрос
+аутентифицируется самим токеном. Проверяется `Origin` (если он есть), действуют
+ограничители частоты Nginx и приложения.
+
+```json
+{ "token": "raw-one-time-token-from-URL-fragment" }
+```
+
+Успешный ответ:
+
+```json
+{
+  "user": { "id": "...", "username": "alice", "mustChangePassword": false },
+  "csrfToken": "..."
+}
+```
+
+Токен передаётся только в теле POST; страница `/magic` удаляет его из адресной
+строки до подтверждения. При истечении, повторном использовании, отзыве ссылки или
+запрете входа возвращается `400 invalid_magic_link` (без раскрытия причины).
+Сессия создаётся с обычными cookie, CSRF и сроком `SESSION_TTL_HOURS`.
+
+## Telegram-бот
+
+Бот — отдельный сервис с long polling и внутренним API, не доступным через Nginx.
+Все его запросы к app идут с заголовком `x-bot-secret` (`BOT_INTERNAL_SECRET`) по
+сети `bot-ctl`.
+
+| Метод | Внутренний путь | Назначение |
+|---|---|---|
+| POST | `/internal/bot/status` | Статус привязки/доступа по `telegramId` |
+| POST | `/internal/bot/login-link` | Проверить доступ и выдать новый Magic Link |
+| POST | `/internal/bot/claim-invite` | Принять одноразовое приглашение `/start <код>` |
+| POST | `/internal/bot/sessions/terminate` | Завершить все сеансы сотрудника |
+
+Бот передаёт только числовой Telegram User ID (строкой) и username как справочное
+поле. Username не используется для авторизации. `login-link` возвращает:
+
+```json
+{
+  "url": "https://<host>/magic#t=<raw-token>",
+  "expiresAt": "2026-12-18T10:30:00.000Z",
+  "displayName": "Сотрудник",
+  "ttlMinutes": 5
+}
+```
+
+При отказе доступа возвращаются `403`/`404` с кодами
+`telegram_login_disabled`, `telegram_access_revoked`, `telegram_not_linked` и
+другими. Исходный код приглашения и токен Magic Link в БД не сохраняются — только
+их SHA-256-хеши.
 
 ## Рабочее место и WebSocket
 
@@ -224,9 +283,13 @@ UI                         app                       browser-N
 |---|---|---|
 | GET | `/api/admin/users` | Пользователи, роль, статус, слот, `connected` |
 | POST | `/api/admin/users` | Создать пользователя; вернуть временный пароль |
-| PATCH | `/api/admin/users/:id` | Изменить имя/роль/блокировку |
+| PATCH | `/api/admin/users/:id` | Изменить имя/роль/блокировку, `telegramLoginEnabled` |
 | POST | `/api/admin/users/:id/reset-password` | Сбросить пароль и отозвать сессии |
 | POST | `/api/admin/users/:id/terminate` | Завершить сеансы пользователя |
+| POST | `/api/admin/users/:id/telegram/invite` | Создать одноразовое приглашение |
+| DELETE | `/api/admin/users/:id/telegram` | Отвязать Telegram и отозвать сеансы |
+| POST | `/api/admin/users/:id/telegram/revoke-links` | Аннулировать Magic Link и приглашения |
+| POST | `/api/admin/users/:id/reassign-workspace` | Очистить профиль и назначить слот заново |
 | GET | `/api/admin/connections` | Активные подключения |
 | POST | `/api/admin/connections/:id/terminate` | Завершить подключение |
 | POST | `/api/admin/users/:id/restart-workspace` | Перезапустить браузер пользователя |
@@ -249,6 +312,35 @@ UI                         app                       browser-N
 
 Если `password` не указан, сервер сгенерирует временный пароль и вернёт его один раз.
 При первом входе пользователь обязан сменить пароль.
+
+`GET /api/admin/users` для каждого пользователя дополнительно отдаёт:
+
+```json
+{
+  "activeSessions": 2,
+  "telegram": {
+    "userId": "777000111",
+    "username": "employee_tg",
+    "linkedAt": "2026-12-18T10:00:00.000Z",
+    "loginEnabled": true,
+    "pendingInviteExpiresAt": null
+  }
+}
+```
+
+`pendingInviteExpiresAt` заполняется, пока есть действующее непогашенное
+приглашение. Ответ на создание приглашения содержит одноразовые `code` и
+`invitationUrl`; повторно получить их нельзя — можно только создать новое
+приглашение (старое аннулируется). `telegramLoginEnabled=true` допустим только для
+привязанного сотрудника и запрещён для администраторов. При запрете
+Telegram-входа, отвязке, блокировке или переназначении рабочие места и активные
+WebSocket закрываются сервером.
+
+`POST /api/admin/users/:id/telegram/revoke-links` возвращает количество
+аннулированных Magic Link и приглашений; активные сессии при этом не закрываются.
+`reassign-workspace` освобождает текущий слот, очищает профиль и закрепляет слот
+заново (по возможности на другой свободный слот); если слота не было — просто
+закрепляет свободный.
 
 ## Ограничения и договорённости
 

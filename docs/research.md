@@ -95,6 +95,29 @@ Surf — это удалённый браузер для устройств, к�
 многопользовательская веб-панель, самостоятельная регистрация сотрудников или
 администрирование. Концептуально он ближе к «тонкому клиенту», чем к нашему сервису.
 
+## Telegram-бот и HTTPS без покупки домена (проверка 18.12.2026)
+
+Для бота выбран **grammY 1.48** (MIT): зрелая TypeScript-обёртка Telegram Bot API,
+поддерживает long polling без webhook и легко запускается отдельным контейнером.
+Бот не получает публичный порт, а к приложению обращается по внутренней сети с
+отдельным секретом.
+
+Для HTTPS на статическом публичном IP проверена актуальная поддержка Let's Encrypt:
+
+- **IP-сертификаты общедоступны с 15.01.2026**; по правилам Let's Encrypt они
+  выдаются по профилю `shortlived` и действуют **160 часов**.
+- Certbot получил `--ip-address` для standalone/manual в 5.3, а **webroot для IP —
+  в 5.4**. Штатные инсталляторы Nginx/Apache в Certbot IP пока не поддерживаются,
+  поэтому сертификат выпускается через `certonly --webroot`, а Nginx-конфигурацией
+  управляет проект.
+- Проект устанавливает Certbot 5.4+ в `/opt/certbot`, использует
+  `--preferred-profile shortlived --ip-address <IP>`, deploy-hook перезагружает
+  Nginx, а systemd-таймер несколько раз в сутки запускает `certbot renew`.
+- Самоподписанные сертификаты и временные туннели для production не используются.
+- Если IP-сертификат недоступен (динамический IP, закрытый порт 80 и т.п.), предусмотрен
+  постоянный домен: например, бесплатный DuckDNS с A-записью на VPS и обычным
+  доменным сертификатом. Покупка домена для основного сценария не требуется.
+
 ## Решение
 
 Готового проекта, который одновременно закрывает изоляцию по пользователям,
@@ -127,6 +150,13 @@ Surf — это удалённый браузер для устройств, к�
 - Syntropika Remote Browser: [github.com/syntropika/remote-browser](https://github.com/syntropika/remote-browser).
 - Remote Browser (AGPL): [github.com/remotebrowser/remotebrowser](https://github.com/remotebrowser/remotebrowser).
 - Surf: [github.com/seg6/surf](https://github.com/seg6/surf).
+- grammY: [grammy.dev](https://grammy.dev/),
+  [github.com/grammyjs/grammY](https://github.com/grammyjs/grammY).
+- Let's Encrypt, IP-сертификаты и shortlived-профиль (15.01.2026):
+  [letsencrypt.org/2026/01/15/6day-and-ip-general-availability](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability).
+- Let's Encrypt, сокращение срока и поддержка Certbot (11.03.2026):
+  [letsencrypt.org/2026/03/11/shorter-certs-certbot](https://letsencrypt.org/2026/03/11/shorter-certs-certbot).
+- DuckDNS: [duckdns.org](https://www.duckdns.org/).
 
 Для yvonuk/remotebrowser, Neko, Syntropika и Remote Browser выводы дополнительно
 сверены с локальными клонами репозиториев (`LICENSE`, `README`, исходный код

@@ -17,6 +17,7 @@ free -h
 ```bash
 sudo docker stats --no-stream
 sudo docker compose logs app --tail=100
+sudo docker compose logs bot --tail=100
 sudo journalctl -u nginx --since "1 day ago" --no-pager
 sudo fail2ban-client status sshd
 sudo ufw status
@@ -55,18 +56,29 @@ CLI отзывает все сессии пользователя. После с
 
 - «Создать пользователя» — логин, имя, роль; временный пароль показывается один раз;
 - «Управление» — смена имени/роли, блокировка, сброс пароля, завершение сеансов,
-  перезапуск/освобождение рабочего места;
+  перезапуск/освобождение/переназначение рабочего места;
 - блокировка отзывает сессии и освобождает рабочее место;
 - освобождение места удаляет закрепление слота и очищает профиль;
+- «Пригласить в Telegram» создаёт одноразовую ссылку-приглашение; её получает
+  сотрудник, а Telegram User ID привязывается только после `/start <код>`;
+- «Разрешить/запретить вход через Telegram» управляет отдельным флагом. Запрет
+  немедленно отзывает все сеансы и активные WebSocket сотрудника;
+- «Отозвать выданные ссылки» аннулирует непогашенные Magic Link и приглашения, не
+  завершая уже открытые сеансы;
+- «Переназначить рабочее место» останавливает браузер, очищает профиль, завершает
+  сеансы и закрепляет слот заново (по возможности другой свободный);
 - сам себя и последнего активного администратора система защищает от блокировки.
 
 ## 3. Журналы и ошибки
 
 - `docker compose logs app` — авторизация, ошибки API, внутренние события.
+- `docker compose logs bot` — старт long polling, ошибки Telegram API без токена.
 - `docker compose logs browser-N` — запуск/остановка/ошибки Chromium и агента.
 - `docker compose logs egress-proxy` — только запуск/ошибки Squid; access log
   отключён.
 - `/var/log/nginx/remote-browser.*.log` — HTTP-запросы к нашему сервису.
+  В логах видны только пути; фрагмент `#t=…` с токеном Magic Link в браузер не
+  отправляется на сервер и не может попасть в access log.
 - Админ-панель `/admin/status` — ошибки приложения/агентов с редакцией URL и
   токенов, аудит, подключения.
 
@@ -129,17 +141,20 @@ sudo bash scripts/restore.sh \
 
 ## 5. Обновления и сертификаты
 
-Let's Encrypt:
+Let's Encrypt (IP-сертификат `shortlived` или доменный запасной вариант):
 
 ```bash
 sudo certbot certificates
-sudo systemctl list-timers certbot.timer
+sudo systemctl list-timers remote-browser-certbot-renew.timer
+sudo systemctl status remote-browser-certbot-renew.timer
 sudo certbot renew --dry-run
 ```
 
-Продление делает `certbot.timer`; hook `deploy/letsencrypt/reload-nginx.sh`
-проверяет конфигурацию и перезагружает Nginx после продления. Если сертификат
-перевыпускался вне обычного механизма, выполните:
+Продление проверяет `remote-browser-certbot-renew.timer` (несколько раз в сутки).
+Hook `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh` проверяет конфигурацию
+и перезагружает Nginx после успешного продления. IP-сертификат действует 160 часов,
+поэтому суточная проверка обязательна. Если сертификат перевыпускался вне обычного
+механизма, выполните:
 
 ```bash
 sudo nginx -t && sudo systemctl reload nginx
@@ -190,7 +205,7 @@ vCPU/RAM и лимиты, затем проведите повторный на�
 sudo docker stats --no-stream
 sudo docker compose ps
 sudo systemctl status remote-browser-backup.timer
-sudo systemctl status certbot.timer
+sudo systemctl status remote-browser-certbot-renew.timer
 ```
 
 На что обращать внимание:
@@ -200,6 +215,7 @@ sudo systemctl status certbot.timer
 - каждый browser: лимит 1 GB и 0.75 CPU; при 5 активных анимированных страницах
   каждый упирается в ~72–76% CPU;
 - `app`: лимит 512 MB и 0.75 CPU; в тесте 5 потоков — около 52 MB и 2% CPU;
+- `bot`: лимит 256 MB и 0.25 CPU; локально в простое — около 34 MB и 0.1% CPU;
 - диск: профили Chromium, скачанные/загруженные файлы, бэкапы, образы;
 - количество ошибок/подключений в `/admin/status`.
 
@@ -216,9 +232,10 @@ OOM-kill (`docker inspect`), рост load average на VPS, заполнени�
 3. **При подозрении на компрометацию хоста:** отключите публичный доступ (Nginx/UFW),
    остановите стек (`docker compose down`, без `-v` до выяснения), проверьте
    автозапуск/SSH-ключи/задачи cron.
-4. **Ротация секретов:** замените `AGENT_SHARED_SECRET` и `INTERNAL_API_SECRET` в
-   `.env`, перезапустите app и browser-контейнеры; все внутренние токены будут
-   пересозданы. Ротируйте пароли администраторов и, при необходимости, сертификаты.
+4. **Ротация секретов:** замените `AGENT_SHARED_SECRET`, `INTERNAL_API_SECRET` и
+   `BOT_INTERNAL_SECRET` в `.env`, перезапустите app, bot и browser-контейнеры;
+   при необходимости перевыпустите Telegram Bot Token через @BotFather и обновите
+   `TELEGRAM_BOT_TOKEN`. Ротируйте пароли администраторов и сертификаты.
 5. **Обновление.** Обновите образы/зависимости/систему, исправьте причину.
 6. **Восстановление.** При повреждении БД восстановите её из проверенного снимка;
    помните о возможной потере данных после снимка.
@@ -233,16 +250,19 @@ OOM-kill (`docker inspect`), рост load average на VPS, заполнени�
 ```bash
 cd /opt/remote-browser
 sudo nano .env
-# заменить AGENT_SHARED_SECRET и INTERNAL_API_SECRET на новые: openssl rand -hex 32
+# заменить AGENT_SHARED_SECRET, INTERNAL_API_SECRET и BOT_INTERNAL_SECRET:
+# openssl rand -hex 32; обновить TELEGRAM_BOT_TOKEN, если он ротируется
 sudo docker compose up -d
 ```
 
-После смены секретов агенты и app должны перезапуститься. Проверьте healthcheck и
-вход. Сессии пользователей в БД не зависят от этих секретов; рабочие места
+После смены секретов агенты, app и bot должны перезапуститься. Проверьте healthcheck
+и вход. Сессии пользователей в БД не зависят от этих секретов; рабочие места
 продолжают работать после переподключения, но токены рабочих мест пересоздаются.
 
-При смене `PUBLIC_ORIGIN`/домена обновите `.env`, Nginx-сертификат и конфигурацию
-сайта; старые cookie будут недействительны для нового origin.
+При смене `PUBLIC_ORIGIN`/публичного IP или домена обновите `.env`,
+Nginx-сертификат и конфигурацию сайта; старые cookie будут недействительны для
+нового origin. Токены и приглашения Telegram, выписанные на старый origin, нужно
+аннулировать в админке.
 
 ## 10. Частые проблемы
 
@@ -254,5 +274,10 @@ sudo docker compose up -d
 | UI переподключается по кругу | `docker compose logs app` | Проверить сессии/слот/агента; при переполнении мест освободить слот |
 | Nginx 502 | `nginx -t`, `docker compose ps`, `curl 127.0.0.1:3000/healthz` | Проверить app/health, upstream-порт, SELinux/UFW |
 | Не выпускается сертификат | `dig`, `nginx -T`, логи certbot | DNS, порт 80, webroot, отсутствие CDN-прокси |
+| IP-сертификат не выпускается через webroot | `certbot --version`, `nginx -T`, логи certbot | Нужен Certbot 5.4+; проверить порт 80 и `/var/www/html`; при стабильном IP использовать `shortlived` |
+| Bot unhealthy после старта | `docker compose logs bot` | Проверить `TELEGRAM_BOT_TOKEN`, интернет из сети `public`, `TELEGRAM_API_ROOT` |
+| Бот не отвечает на `/start` | `docker compose logs bot`, `docker compose logs app` | Проверить long polling (нет webhook), `TELEGRAM_BOT_USERNAME`, внутренний секрет |
+| Не приходит Magic Link | Админка: статус Telegram/приглашения; логи bot/app | Привязка и вход через Telegram — разные флаги; проверить `BOT_INTERNAL_SECRET`, `PUBLIC_ORIGIN`, срок ссылки |
+| Magic Link отклонён | `docs/api.md`, логи Nginx | Ссылка уже использована, истекла, заменена новой или запрещён вход |
 | Нет места на диске | `df -h`, `docker system df` | Очистить старые бэкапы/образы (без `--volumes`), увеличить диск |
 | Файлы пропали после восстановления | `backups/files-*.tar.gz` | Восстановить соответствующий архив файлов вместе с БД |

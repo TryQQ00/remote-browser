@@ -1,8 +1,9 @@
 # Развёртывание на Ubuntu VPS
 
 > **Статус.** Настоящая инструкция подготовлена, но ещё не применена к реальному
-> серверу: SSH-учётные данные и домен заказчиком пока не переданы. Все проверки,
-> требующие VPS, нужно выполнить при развёртывании.
+> серверу: SSH-учётные данные, публичный IP и Telegram Bot Token заказчиком пока не
+> переданы. Все проверки, требующие VPS и реального Telegram, нужно выполнить при
+> развёртывании.
 
 Целевой сервер: Ubuntu 22.04/24.04 x86_64, 4 vCPU, 8 GB RAM, 80 GB SSD. Сервис
 рассчитан на один хост. Перед изменениями обязательно выполните аудит, чтобы не
@@ -11,8 +12,11 @@
 ## 0. Что понадобится
 
 - root/sudo-доступ по SSH;
-- A/AAAA-запись домена на публичный IP VPS;
-- адрес электронной почты для Let's Encrypt;
+- статический публичный IPv4-адрес VPS (покупка домена не требуется);
+- Telegram Bot Token и имя бота от @BotFather;
+- Telegram User ID администратора для контактной ссылки в боте (необязательно);
+- адрес электронной почты для Let's Encrypt (необязательно: можно зарегистрировать
+  ACME-аккаунт без e-mail);
 - доступ к портам 22 (или вашему SSH-порту), 80/tcp, 443/tcp из интернета;
 - исходники проекта на сервере (например, в `/opt/remote-browser`).
 
@@ -38,20 +42,33 @@ sudo bash scripts/audit-vps.sh | tee /root/remote-browser-audit.txt
 - состояние firewall.
 
 Если на сервере уже есть Nginx-сайты, не удаляйте и не перезаписывайте их. Наш сайт
-добавляется отдельным `server`-блоком для конкретного домена. Если порт 80/443 уже
+добавляется отдельным `server`-блоком для конкретного IP или домена. Если порт 80/443 уже
 занят другим веб-сервером, нужно сначала согласовать схему портов/проксирования.
 
-## 2. DNS
+## 2. Публичный IP (и запасной бесплатный поддомен)
 
-До выпуска сертификата:
+Проверьте, что VPS доступен из интернета по статическому адресу и что порты 80/443
+не заняты другим сервисом. HTTP-01 проверка Let's Encrypt для IP-сертификата
+подключается к `http://<IP>/.well-known/acme-challenge/...`, поэтому на время выпуска
+порт 80 должен быть открыт.
 
-```bash
-dig +short "$DOMAIN"
-```
+Основной вариант — сертификат Let's Encrypt **непосредственно на IP-адрес**. С
+января 2026 года такие сертификаты общедоступны; для них используется профиль
+`shortlived` (срок действия 160 часов). Certbot должен быть версии **5.4+**:
+поддержка IP через webroot появилась в этой версии, а Nginx/Apache-инсталляторы
+Certbot IP пока не поддерживают. Поэтому ниже Certbot ставится в отдельный venv, а
+конфигурацией Nginx управляет этот проект.
 
-Должен вернуться публичный IP VPS. Если используется Cloudflare/CDN, HTTP-01 через
-webroot может не работать; для первичного выпуска используйте DNS-only либо
-настройте проксирование отдельно. Учитывайте лимиты Let's Encrypt.
+Если IP-сертификат выпустить невозможно (например, IP не статический или 80/443
+закрыты), используйте постоянный бесплатный поддомен DuckDNS:
+
+1. Создайте поддомен в DuckDNS и направьте его A-записью на публичный IP.
+2. В `.env` укажите `PUBLIC_ORIGIN=https://<имя>.duckdns.org`.
+3. Выпустите обычный сертификат на имя: `scripts/issue-certificate.sh
+   <имя>.duckdns.org` (скрипт сам выберет доменный режим вместо IP).
+4. В Nginx подставьте это же имя вместо IP.
+
+Не используйте самоподписанные сертификаты и временные туннели в production.
 
 ## 3. Пакеты
 
@@ -64,7 +81,17 @@ webroot может не работать; для первичного выпус
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y openssl nginx certbot python3-certbot-nginx ufw fail2ban
+sudo apt-get install -y openssl nginx python3 python3-venv python3-pip ufw fail2ban
+```
+
+Установите современный Certbot в `/opt/certbot` (системный пакет Ubuntu может не
+поддерживать IP через webroot):
+
+```bash
+sudo python3 -m venv /opt/certbot
+sudo /opt/certbot/bin/pip install --upgrade pip
+sudo /opt/certbot/bin/pip install 'certbot>=5.4'
+sudo ln -sfn /opt/certbot/bin/certbot /usr/local/bin/certbot
 ```
 
 Проверка:
@@ -74,7 +101,11 @@ docker version
 docker compose version
 nginx -v
 certbot --version
+/opt/certbot/bin/certbot --version
 ```
+
+Версия Certbot должна быть 5.4 или новее. Пакет `python3-certbot-nginx` для IP-режима
+не используется.
 
 ## 4. Файлы проекта и `.env`
 
@@ -87,25 +118,44 @@ sudo chown root:root /opt/remote-browser
 # скопируйте/распакуйте исходники в /opt/remote-browser
 cd /opt/remote-browser
 sudo chmod +x scripts/*.sh deploy/letsencrypt/reload-nginx.sh
-sudo bash scripts/init-env.sh browser.example.com
+sudo bash scripts/init-env.sh 203.0.113.10
 ```
 
-`init-env.sh` отказывается перезаписывать существующий `.env` и генерирует два
-случайных 256-битных секрета, не печатая их. Замените `browser.example.com` на ваш
-домен.
+`init-env.sh` отказывается перезаписывать существующий `.env`, принимает IPv4 или
+домен и генерирует три случайных 256-битных секрета (`AGENT_SHARED_SECRET`,
+`INTERNAL_API_SECRET`, `BOT_INTERNAL_SECRET`), не печатая их. Замените
+`203.0.113.10` на публичный IP вашего VPS.
 
 Проверьте:
 
 ```bash
-sudo grep -E '^(PUBLIC_ORIGIN|COOKIE_SECURE|APP_NODE_ENV|START_URL|BROWSER_LOCALE|BROWSER_TIMEZONE)=' .env
+sudo grep -E '^(PUBLIC_ORIGIN|COOKIE_SECURE|APP_NODE_ENV|START_URL|BROWSER_LOCALE|BROWSER_TIMEZONE|TELEGRAM_BOT_USERNAME|TELEGRAM_ADMIN_ID|MAGIC_LINK_TTL_MINUTES|TELEGRAM_INVITE_TTL_MINUTES|SESSION_TTL_HOURS)=' .env
 ```
 
-- `PUBLIC_ORIGIN` должен быть ровно `https://<ваш-домен>`;
+- `PUBLIC_ORIGIN` должен быть ровно `https://<ваш-публичный-IP>` (или HTTPS-домен);
 - `COOKIE_SECURE=true`;
 - `APP_NODE_ENV=production`;
 - `START_URL` — например, `https://claude.ai/` (при условии соблюдения правил
   Anthropic, см. [claude-compliance.md](claude-compliance.md));
 - при желании задайте `BROWSER_LOCALE=ru-RU` и `BROWSER_TIMEZONE=Europe/Moscow`.
+
+Заполните Telegram-параметры:
+
+```bash
+# Токен от @BotFather; его видит только контейнер bot.
+TELEGRAM_BOT_TOKEN=...
+# Имя бота без @; используется в ссылках-приглашениях.
+TELEGRAM_BOT_USERNAME=my_bot
+# Необязательно: Telegram User ID администратора для ссылки «Написать администратору».
+TELEGRAM_ADMIN_ID=123456789
+```
+
+`TELEGRAM_BOT_TOKEN` не передаётся в контейнер `app`, а `BOT_INTERNAL_SECRET` — общий
+секрет только для внутренней сети `bot-ctl`. Не добавляйте бота в Nginx и не
+настраивайте webhook: сервис работает через long polling.
+
+Значения по умолчанию: `MAGIC_LINK_TTL_MINUTES=5`, `SESSION_TTL_HOURS=168` (7 дней),
+`TELEGRAM_INVITE_TTL_MINUTES=1440` (24 часа). Их можно изменить в `.env`.
 
 Не копируйте в production локальный тестовый `.env` с `COOKIE_SECURE=false`.
 
@@ -117,7 +167,10 @@ sudo docker compose up -d --build
 sudo docker compose ps
 ```
 
-Ожидаемо: `app`, `egress-proxy` и все `browser-1…5` — `healthy`.
+Ожидаемо: `app`, `egress-proxy` и все `browser-1…5` — `healthy`. Контейнер `bot`
+тоже запускается, но до заполнения `TELEGRAM_BOT_TOKEN` его healthcheck остаётся
+`unhealthy`: это ожидаемое состояние «бот ещё не настроен». После заполнения токена
+выполните `sudo docker compose up -d bot` и проверьте `docker compose ps`.
 
 ```bash
 curl -fsS http://127.0.0.1:3000/healthz
@@ -137,28 +190,32 @@ sudo docker compose exec app node apps/server/dist/cli.js create-admin --usernam
 > `docker compose logs browser-1`. В production `LOG_LEVEL=info`; не включайте
 > `debug` на постоянной основе.
 
-## 6. Nginx: HTTP-bootstrap и Let's Encrypt
+## 6. Nginx: HTTP-bootstrap и TLS на публичный IP
 
 Установите сниппет и временный HTTP-конфиг:
 
 ```bash
 cd /opt/remote-browser
-DOMAIN=browser.example.com
+PUBLIC_HOST=203.0.113.10
 sudo install -d -m 0755 /var/www/html
 sudo install -m 0644 deploy/nginx/remote-browser-proxy.conf /etc/nginx/snippets/remote-browser-proxy.conf
-sudo sed "s|__DOMAIN__|${DOMAIN}|g" deploy/nginx/remote-browser-http.conf.template \
+sudo sed "s|__PUBLIC_HOST__|${PUBLIC_HOST}|g" deploy/nginx/remote-browser-http.conf.template \
   | sudo tee /etc/nginx/sites-available/remote-browser >/dev/null
 sudo ln -sfn /etc/nginx/sites-available/remote-browser /etc/nginx/sites-enabled/remote-browser
 sudo nginx -t
 sudo systemctl reload nginx
 ```
 
-Выпуск сертификата (укажите реальный e-mail):
+Выпуск сертификата на IP (или на домен, если выбран запасной вариант):
 
 ```bash
-sudo certbot certonly --webroot -w /var/www/html \
-  -d "$DOMAIN" --non-interactive --agree-tos -m admin@example.com
+sudo bash scripts/issue-certificate.sh "$PUBLIC_HOST"
 ```
+
+Скрипт проверяет Certbot 5.4+, устанавливает deploy-hook и для IPv4 использует
+`--preferred-profile shortlived --ip-address <IP>`. Без второго аргумента ACME-аккаунт
+регистрируется без e-mail (`--register-unsafely-without-email`); при желании передайте
+адрес вторым аргументом.
 
 Проверьте, что сертификат создан:
 
@@ -166,7 +223,8 @@ sudo certbot certonly --webroot -w /var/www/html \
 sudo certbot certificates
 ```
 
-Установите hook перезагрузки Nginx при продлении:
+Установите hook перезагрузки Nginx при продлении (это также делает
+`issue-certificate.sh`; команда приведена для проверки):
 
 ```bash
 sudo install -m 0755 deploy/letsencrypt/reload-nginx.sh \
@@ -176,30 +234,56 @@ sudo install -m 0755 deploy/letsencrypt/reload-nginx.sh \
 Установите финальный TLS-конфиг:
 
 ```bash
-sudo sed "s|__DOMAIN__|${DOMAIN}|g" deploy/nginx/remote-browser.conf.template \
+sudo sed "s|__PUBLIC_HOST__|${PUBLIC_HOST}|g" deploy/nginx/remote-browser.conf.template \
   | sudo tee /etc/nginx/sites-available/remote-browser >/dev/null
 sudo nginx -t
 sudo systemctl reload nginx
 ```
 
+Включите автоматическое продление. IP-сертификат живёт 160 часов, поэтому проверка
+выполняется несколько раз в сутки; Certbot сам решает, пора ли продлевать:
+
+```bash
+cd /opt/remote-browser
+sudo install -m 0644 deploy/systemd/remote-browser-certbot-renew.service /etc/systemd/system/
+sudo install -m 0644 deploy/systemd/remote-browser-certbot-renew.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now remote-browser-certbot-renew.timer
+sudo systemctl list-timers remote-browser-certbot-renew.timer
+```
+
 Проверка TLS и редиректа:
 
 ```bash
-curl -I "http://${DOMAIN}"
-curl -I "https://${DOMAIN}"
-curl -sI "https://${DOMAIN}/healthz" | grep -Ei 'strict-transport|permissions-policy'
+curl -I "http://${PUBLIC_HOST}"
+curl -I "https://${PUBLIC_HOST}"
+curl -sI "https://${PUBLIC_HOST}/healthz" | grep -Ei 'strict-transport|permissions-policy'
+sudo ss -lntp | grep -E ':443|:80'
 ```
 
 Ожидаемо: HTTP → 301 на HTTPS; HTTPS отвечает 200; HSTS присутствует. Nginx должен
 быть включён в автозапуск (`systemctl enable --now nginx` обычно уже сделано пакетом).
+Для IP-сертификата проверьте, что браузер не показывает предупреждение о сертификате
+и что `openssl s_client -connect <IP>:443` возвращает сертификат с IP в SAN.
 
 Проверка закрытого internal-контура:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' "https://${DOMAIN}/internal/status"
+curl -s -o /dev/null -w '%{http_code}\n' "https://${PUBLIC_HOST}/internal/status"
 ```
 
 Ожидаемо `404`.
+
+Опциональная проверка ограничителя частоты Magic Link (из-за него возможны ответы 429):
+
+```bash
+for i in $(seq 1 40); do
+  curl -sk -o /dev/null -w '%{http_code}\n' -X POST \
+    -H 'Content-Type: application/json' \
+    --data '{"token":"invalidinvalidinvalidinvalidinvalidinvalidinvalid"}' \
+    "https://${PUBLIC_HOST}/api/auth/magic-link/consume"
+done | sort | uniq -c
+```
 
 ## 7. Firewall, fail2ban, SSH
 
@@ -268,6 +352,11 @@ sudo systemctl status remote-browser-backup.service --no-pager
 - права: каталог `backups` — 700, файлы — 600, владелец root;
 - временный снимок внутри контейнера удаляется.
 
+В снимок уже входят новые таблицы `magic_links` и `telegram_invites` (в них хранятся
+только SHA-256-хеши) и поле `auth_sessions.auth_method`. Архив конфигурации содержит
+`.env` с `TELEGRAM_BOT_TOKEN` и `BOT_INTERNAL_SECRET` — обращайтесь с ним как с
+секретом.
+
 Проверка и восстановление:
 
 ```bash
@@ -288,8 +377,8 @@ Chromium в бэкап не входят.
 
 ## 9. Проверка после развёртывания
 
-1. `sudo docker compose ps` — все сервисы `healthy`.
-2. `curl -fsS https://<домен>/healthz` — `{"status":"ok",...}`.
+1. `sudo docker compose ps` — все сервисы `healthy` (после заполнения токена бота).
+2. `curl -fsS https://<PUBLIC_HOST>/healthz` — `{"status":"ok",...}`.
 3. HTTP перенаправляется на HTTPS; сертификат валиден; HSTS присутствует.
 4. `/internal/status` снаружи возвращает 404.
 5. Администратор входит, меняет временный пароль, создаёт двух сотрудников.
@@ -302,10 +391,17 @@ Chromium в бэкап не входят.
 9. Из удалённого браузера запрос к `http://169.254.169.254` и к внутренним адресам
    не проходит.
 10. `sudo ufw status`, `fail2ban-client status sshd`, `systemctl list-timers
-    certbot.timer remote-browser-backup.timer`.
+    remote-browser-certbot-renew.timer remote-browser-backup.timer`.
 11. Бэкап создаётся, восстановление на тестовой копии/стенде проверено, копия
     сохранена вне сервера в зашифрованном виде.
 12. В логах нет паролей, URL посещённых страниц, содержимого страниц и буфера обмена.
+13. В браузере нет предупреждения сертификата; сертификат выписан на IP и продлевается
+    таймером `remote-browser-certbot-renew.timer`.
+14. Администратор создал приглашение Telegram, сотрудник привязал аккаунт, администратор
+    явно разрешил вход; бот выдал ссылку, браузер открылся после подтверждения, а
+    отзыв доступа закрыл активный WebSocket и показал уведомление на странице входа.
+15. Токены Magic Link и приглашений отсутствуют в журналах Nginx, app и bot, в
+    адресной строке после подтверждения и в `Referer`.
 
 Подробные сценарии и ожидаемые результаты — в
 [testing.md](testing.md). Операционные процедуры — в [operations.md](operations.md).
@@ -328,16 +424,18 @@ sudo docker compose ps
 curl -fsS http://127.0.0.1:3000/healthz
 ```
 
-Проверьте `docker compose logs app --tail=100` и админ-панель. Обновляйте базовые
-образы и зависимости регулярно: Chromium — основная поверхность атаки.
+Проверьте `docker compose logs app --tail=100`, `docker compose logs bot --tail=100` и
+админ-панель. Обновляйте базовые образы и зависимости регулярно: Chromium — основная
+поверхность атаки. При первом запуске новой версии БД автоматически мигрирует с
+версии 1 до версии 2 без потери пользователей и сессий.
 
 ## 11. Откат
 
 - Храните предыдущие версии исходников/образов (например, через тег `IMAGE_TAG`).
 - При проблеме после обновления: вернуть предыдущий тег/коммит, пересобрать и
   запустить контейнеры.
-- **Миграции БД необратимы автоматически.** Откат кода на старую версию при уже
-  применённой миграции может быть несовместим; в этом случае восстанавливайте БД из
+- **Миграции БД необратимы автоматически.** Откат кода на старую версию после
+  миграции 2 (Telegram/Magic Link) несовместим со схемой; восстанавливайте БД из
   снимка, сделанного до обновления, и предупреждайте пользователей о потере данных,
   изменившихся после снимка.
 - После отката проверьте healthcheck, вход администратора и вход сотрудника.
