@@ -12,9 +12,19 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     document.title = "Вход — Удалённый браузер";
+    try {
+      const stored = window.sessionStorage.getItem("rb:loginNotice");
+      if (stored) {
+        setNotice(stored);
+        window.sessionStorage.removeItem("rb:loginNotice");
+      }
+    } catch {
+      // Storage can be unavailable in strict privacy modes.
+    }
   }, []);
 
   if (auth.status === "loading") return <PageLoading />;
@@ -46,6 +56,11 @@ export function LoginPage() {
         <div className="auth-brand">Удалённый браузер</div>
         <h1 id="login-title">Вход</h1>
         <p className="auth-lead">Доступ к рабочему браузеру для сотрудников.</p>
+        {notice ? (
+          <div className="form-notice" role="status">
+            {notice}
+          </div>
+        ) : null}
         <form className="form-stack" onSubmit={(event) => void onSubmit(event)}>
           <div className="field">
             <label htmlFor={usernameId}>Логин</label>
@@ -85,7 +100,28 @@ export function LoginPage() {
             {submitting ? "Вход…" : "Войти"}
           </button>
         </form>
-        <p className="auth-note">Учётную запись и временный пароль выдаёт администратор.</p>
+        {auth.telegramBotUsername ? (
+          <>
+            <div className="auth-divider" aria-hidden="true">
+              <span>или</span>
+            </div>
+            <a
+              className="button secondary wide"
+              href={`https://t.me/${auth.telegramBotUsername}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Открыть Telegram-бота
+            </a>
+            <p className="auth-note">
+              Быстрый вход для сотрудников: получите персональную ссылку в Telegram-боте.
+            </p>
+          </>
+        ) : null}
+        <p className="auth-note">
+          Учётную запись и временный пароль выдаёт администратор. Вход по паролю остаётся
+          резервным вариантом.
+        </p>
       </main>
     </div>
   );

@@ -8,6 +8,7 @@ import {
   type AdminResetPasswordResponse,
   type AdminUser,
   type Role,
+  type TelegramInviteResponse,
 } from "../api";
 import { AppHeader } from "../components/AppHeader";
 import { Icon } from "../components/Icon";
@@ -79,6 +80,90 @@ function CredentialsDialog({
   );
 }
 
+function InviteDialog({
+  invite,
+  onClose,
+}: {
+  invite: TelegramInviteResponse;
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState<"link" | "code" | null>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
+
+  const copyValue = async (kind: "link" | "code", value: string): Promise<void> => {
+    const ok = await copyTextToClipboard(value);
+    setCopied(ok ? kind : null);
+    setCopyFailed(!ok);
+  };
+
+  return (
+    <Modal
+      open
+      title="Приглашение в Telegram"
+      onClose={onClose}
+      closeOnBackdrop={false}
+      footer={
+        <button type="button" className="button primary" onClick={onClose}>
+          Готово
+        </button>
+      }
+    >
+      <p className="modal-lead">
+        Отправьте сотруднику эту ссылку или код. Приглашение одноразовое и действует до{" "}
+        {formatDateTime(invite.expiresAt)}. После привязки разрешите вход через Telegram в карточке
+        сотрудника, если он ещё запрещён.
+      </p>
+      <dl className="credential-details">
+        <div>
+          <dt>Ссылка для привязки</dt>
+          <dd>
+            {invite.invitationUrl ? (
+              <code className="password-code">{invite.invitationUrl}</code>
+            ) : (
+              <span className="field-hint">
+                Имя Telegram-бота не настроено. Передайте сотруднику код и попросите отправить
+                боту команду <code>/start {invite.code}</code>.
+              </span>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Код приглашения</dt>
+          <dd>
+            <code className="password-code">{invite.code}</code>
+          </dd>
+        </div>
+      </dl>
+      <div className="credential-actions">
+        {invite.invitationUrl ? (
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => void copyValue("link", invite.invitationUrl as string)}
+          >
+            <Icon name={copied === "link" ? "check" : "copy"} size={16} />
+            {copied === "link" ? "Ссылка скопирована" : "Скопировать ссылку"}
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="button secondary"
+          onClick={() => void copyValue("code", invite.code)}
+        >
+          <Icon name={copied === "code" ? "check" : "copy"} size={16} />
+          {copied === "code" ? "Код скопирован" : "Скопировать код"}
+        </button>
+      </div>
+      {copyFailed ? (
+        <p className="field-hint">Браузер не разрешил копирование — выделите значение вручную.</p>
+      ) : null}
+      <p className="auth-note">
+        Не пересылайте приглашение третьим лицам: код даёт право привязать Telegram-аккаунт.
+      </p>
+    </Modal>
+  );
+}
+
 export function AdminUsersPage() {
   const auth = useAuth();
   const navigate = useNavigate();
@@ -98,6 +183,7 @@ export function AdminUsersPage() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [credentials, setCredentials] = useState<CredentialsState | null>(null);
+  const [invite, setInvite] = useState<TelegramInviteResponse | null>(null);
 
   const showToast = useCallback((message: string, tone: "neutral" | "success" | "error" = "neutral"): void => {
     toastIdRef.current += 1;
@@ -290,6 +376,96 @@ export function AdminUsersPage() {
     });
   };
 
+  const inviteTelegram = async (user: AdminUser): Promise<void> => {
+    await runAction("telegram-invite", async () => {
+      const response = await apiRequest<TelegramInviteResponse>(
+        `/api/admin/users/${encodeURIComponent(user.id)}/telegram/invite`,
+        { method: "POST" },
+      );
+      setInvite(response);
+      showToast("Приглашение создано", "success");
+      await loadUsers(true);
+    });
+  };
+
+  const unlinkTelegram = async (user: AdminUser): Promise<void> => {
+    if (
+      !window.confirm(
+        `Отвязать Telegram от пользователя ${user.displayName}? Все сеансы и активные подключения будут завершены.`,
+      )
+    ) {
+      return;
+    }
+    await runAction("telegram-unlink", async () => {
+      await apiRequest<void>(`/api/admin/users/${encodeURIComponent(user.id)}/telegram`, {
+        method: "DELETE",
+      });
+      showToast("Telegram отвязан", "success");
+      await loadUsers(true);
+    });
+  };
+
+  const toggleTelegramLogin = async (user: AdminUser): Promise<void> => {
+    const enabled = !user.telegram.loginEnabled;
+    if (
+      !enabled &&
+      !window.confirm(
+        `Запретить вход через Telegram для ${user.displayName}? Все активные сеансы и подключения будут завершены.`,
+      )
+    ) {
+      return;
+    }
+    await runAction("telegram-login", async () => {
+      await apiRequest<{ user: AdminUser }>(`/api/admin/users/${encodeURIComponent(user.id)}`, {
+        method: "PATCH",
+        body: { telegramLoginEnabled: enabled },
+      });
+      showToast(
+        enabled ? "Вход через Telegram разрешён" : "Вход через Telegram запрещён",
+        "success",
+      );
+      await loadUsers(true);
+    });
+  };
+
+  const revokeTelegramLinks = async (user: AdminUser): Promise<void> => {
+    if (!window.confirm(`Аннулировать непогашенные ссылки и приглашения для ${user.displayName}?`)) {
+      return;
+    }
+    await runAction("telegram-revoke", async () => {
+      const result = await apiRequest<{ magicLinks: number; invites: number }>(
+        `/api/admin/users/${encodeURIComponent(user.id)}/telegram/revoke-links`,
+        { method: "POST" },
+      );
+      showToast(
+        result.magicLinks + result.invites > 0
+          ? `Аннулировано ссылок: ${result.magicLinks}, приглашений: ${result.invites}`
+          : "Непогашенных ссылок и приглашений нет",
+        "success",
+      );
+      await loadUsers(true);
+    });
+  };
+
+  const reassignWorkspace = async (user: AdminUser): Promise<void> => {
+    if (
+      user.workspace &&
+      !window.confirm(
+        `Переназначить рабочее место пользователя ${user.displayName}? Браузер будет остановлен, профиль и входы в сторонние сайты удалены, текущие сеансы завершены.`,
+      )
+    ) {
+      return;
+    }
+    await runAction("reassign-workspace", async () => {
+      const response = await apiRequest<{ slotId: string; workspaceRecreated: boolean }>(
+        `/api/admin/users/${encodeURIComponent(user.id)}/reassign-workspace`,
+        { method: "POST" },
+      );
+      showToast(`Рабочее место назначено: ${response.slotId}`, "success");
+      await loadUsers(true);
+    });
+  };
+
   return (
     <div className="app-shell">
       <AppHeader />
@@ -324,7 +500,8 @@ export function AdminUsersPage() {
                     <th>Роль</th>
                     <th>Статус</th>
                     <th>Рабочее место</th>
-                    <th>Последняя активность</th>
+                    <th>Telegram</th>
+                    <th>Последний вход</th>
                     <th aria-label="Действия" />
                   </tr>
                 </thead>
@@ -347,8 +524,35 @@ export function AdminUsersPage() {
                         </span>
                       </td>
                       <td>{user.workspace ? user.workspace.slotId : "—"}</td>
-                      <td title={formatDateTime(user.lastActiveAt)}>
-                        {formatRelative(user.lastActiveAt)}
+                      <td>
+                        {user.telegram.userId ? (
+                          <>
+                            <span className="user-name">
+                              {user.telegram.username
+                                ? `@${user.telegram.username}`
+                                : `ID ${user.telegram.userId}`}
+                            </span>
+                            <span className="user-login">
+                              ID {user.telegram.userId}
+                              {user.role === "admin"
+                                ? " · вход недоступен"
+                                : user.telegram.loginEnabled
+                                  ? " · вход разрешён"
+                                  : " · вход запрещён"}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="user-login">
+                            {user.role === "admin"
+                              ? "Только пароль"
+                              : user.telegram.pendingInviteExpiresAt
+                                ? "Приглашение отправлено"
+                                : "Не привязан"}
+                          </span>
+                        )}
+                      </td>
+                      <td title={formatDateTime(user.lastLoginAt)}>
+                        {formatRelative(user.lastLoginAt)}
                       </td>
                       <td>
                         <button
@@ -488,6 +692,52 @@ export function AdminUsersPage() {
                 <dt>Рабочее место</dt>
                 <dd>{selectedUser.workspace ? selectedUser.workspace.slotId : "Не назначено"}</dd>
               </div>
+              <div>
+                <dt>Активные сессии</dt>
+                <dd>{selectedUser.activeSessions}</dd>
+              </div>
+              <div>
+                <dt>Браузер</dt>
+                <dd>
+                  {selectedUser.connected
+                    ? "Онлайн"
+                    : selectedUser.workspace
+                      ? "Не открыт"
+                      : "Не назначен"}
+                </dd>
+              </div>
+              <div>
+                <dt>Telegram ID</dt>
+                <dd>{selectedUser.telegram.userId ? <code>{selectedUser.telegram.userId}</code> : "—"}</dd>
+              </div>
+              <div>
+                <dt>Telegram username</dt>
+                <dd>
+                  {selectedUser.telegram.username ? `@${selectedUser.telegram.username}` : "—"}
+                </dd>
+              </div>
+              <div>
+                <dt>Привязка Telegram</dt>
+                <dd>
+                  {selectedUser.telegram.userId
+                    ? `Привязан ${formatDateTime(selectedUser.telegram.linkedAt)}`
+                    : selectedUser.telegram.pendingInviteExpiresAt
+                      ? `Ожидает подтверждения до ${formatDateTime(selectedUser.telegram.pendingInviteExpiresAt)}`
+                      : "Не привязана"}
+                </dd>
+              </div>
+              <div>
+                <dt>Вход через Telegram</dt>
+                <dd>
+                  {selectedUser.role === "admin"
+                    ? "Недоступен для администраторов"
+                    : selectedUser.telegram.userId === null
+                      ? "Недоступен без привязки"
+                      : selectedUser.telegram.loginEnabled
+                        ? "Разрешён"
+                        : "Запрещён"}
+                </dd>
+              </div>
             </dl>
             <div className="action-list">
               {selectedUser.id !== selfId ? (
@@ -523,6 +773,71 @@ export function AdminUsersPage() {
                   <small>Выйти на всех устройствах пользователя</small>
                 </button>
               ) : null}
+              {selectedUser.id !== selfId &&
+              selectedUser.role !== "admin" &&
+              selectedUser.telegram.userId === null ? (
+                <button
+                  type="button"
+                  className="action-row"
+                  disabled={busyAction !== null || selectedUser.disabled}
+                  onClick={() => void inviteTelegram(selectedUser)}
+                >
+                  <span>
+                    {selectedUser.telegram.pendingInviteExpiresAt
+                      ? "Создать новое приглашение"
+                      : "Пригласить в Telegram"}
+                  </span>
+                  <small>
+                    {selectedUser.telegram.pendingInviteExpiresAt
+                      ? "Предыдущее приглашение будет аннулировано"
+                      : "Одноразовая ссылка для привязки Telegram-аккаунта"}
+                  </small>
+                </button>
+              ) : null}
+              {selectedUser.id !== selfId &&
+              selectedUser.role !== "admin" &&
+              selectedUser.telegram.userId !== null &&
+              !selectedUser.disabled ? (
+                <button
+                  type="button"
+                  className={`action-row ${selectedUser.telegram.loginEnabled ? "danger" : ""}`}
+                  disabled={busyAction !== null}
+                  onClick={() => void toggleTelegramLogin(selectedUser)}
+                >
+                  <span>
+                    {selectedUser.telegram.loginEnabled
+                      ? "Запретить вход через Telegram"
+                      : "Разрешить вход через Telegram"}
+                  </span>
+                  <small>
+                    {selectedUser.telegram.loginEnabled
+                      ? "Завершить все его сеансы и активные подключения"
+                      : "Сотрудник сможет получать ссылки в боте"}
+                  </small>
+                </button>
+              ) : null}
+              {selectedUser.id !== selfId && selectedUser.telegram.userId !== null ? (
+                <button
+                  type="button"
+                  className="action-row"
+                  disabled={busyAction !== null}
+                  onClick={() => void unlinkTelegram(selectedUser)}
+                >
+                  <span>Отвязать Telegram</span>
+                  <small>Завершить все сеансы и удалить привязку Telegram</small>
+                </button>
+              ) : null}
+              {selectedUser.id !== selfId && selectedUser.role !== "admin" ? (
+                <button
+                  type="button"
+                  className="action-row"
+                  disabled={busyAction !== null}
+                  onClick={() => void revokeTelegramLinks(selectedUser)}
+                >
+                  <span>Отозвать выданные ссылки</span>
+                  <small>Аннулировать непогашенные Magic Link и приглашения</small>
+                </button>
+              ) : null}
               {selectedUser.id !== selfId ? (
                 <button
                   type="button"
@@ -550,6 +865,25 @@ export function AdminUsersPage() {
                     {selectedUser.disabled
                       ? "Снова разрешить вход"
                       : "Завершить сеансы и освободить рабочее место"}
+                  </small>
+                </button>
+              ) : null}
+              {selectedUser.id !== selfId && !selectedUser.disabled ? (
+                <button
+                  type="button"
+                  className={`action-row ${selectedUser.workspace ? "danger" : ""}`}
+                  disabled={busyAction !== null}
+                  onClick={() => void reassignWorkspace(selectedUser)}
+                >
+                  <span>
+                    {selectedUser.workspace
+                      ? "Переназначить рабочее место"
+                      : "Назначить рабочее место"}
+                  </span>
+                  <small>
+                    {selectedUser.workspace
+                      ? "Остановить браузер, очистить профиль и назначить слот заново"
+                      : "Закрепить свободный браузерный слот"}
                   </small>
                 </button>
               ) : null}
@@ -581,6 +915,7 @@ export function AdminUsersPage() {
         ) : null}
       </Modal>
 
+      {invite ? <InviteDialog invite={invite} onClose={() => setInvite(null)} /> : null}
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );

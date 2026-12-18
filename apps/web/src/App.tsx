@@ -6,6 +6,7 @@ import { AdminStatusPage } from "./pages/AdminStatusPage";
 import { AdminUsersPage } from "./pages/AdminUsersPage";
 import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { LoginPage } from "./pages/LoginPage";
+import { MagicLoginPage } from "./pages/MagicLoginPage";
 import { WorkspacePage } from "./pages/WorkspacePage";
 
 function RequireUser({
@@ -50,6 +51,7 @@ export function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/magic" element={<MagicLoginPage />} />
         <Route
           path="/change-password"
           element={

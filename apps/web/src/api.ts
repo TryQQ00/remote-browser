@@ -27,6 +27,7 @@ export interface AuthResponse {
 export interface MeResponse {
   user: User | null;
   csrfToken: string | null;
+  telegramBotUsername: string | null;
 }
 
 export class ApiError extends Error {
@@ -97,6 +98,14 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     const code = payload?.error?.code ?? `http_${response.status}`;
     const message = payload?.error?.message ?? "Не удалось выполнить запрос";
     if (response.status === 401 && path !== "/api/auth/login") {
+      try {
+        window.sessionStorage.setItem(
+          "rb:loginNotice",
+          "Сессия истекла. Войдите снова или получите новую персональную ссылку в Telegram-боте.",
+        );
+      } catch {
+        // Storage can be unavailable in strict privacy modes.
+      }
       window.dispatchEvent(new Event("rb:unauthorized"));
     }
     throw new ApiError(response.status, code, message);
@@ -107,6 +116,14 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 export interface AdminUser extends User {
   workspace: { slotId: string; lastUsedAt: string } | null;
   connected: boolean;
+  activeSessions: number;
+  telegram: {
+    userId: string | null;
+    username: string | null;
+    linkedAt: string | null;
+    loginEnabled: boolean;
+    pendingInviteExpiresAt: string | null;
+  };
 }
 
 export interface AdminConnection {
@@ -213,6 +230,13 @@ export interface AdminResetPasswordResponse {
   temporaryPassword: string;
   generated: boolean;
   self: boolean;
+}
+
+export interface TelegramInviteResponse {
+  code: string;
+  invitationUrl: string | null;
+  expiresAt: string;
+  telegramBotUsername: string | null;
 }
 
 export type { FileInfo, StreamQuality };

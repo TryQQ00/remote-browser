@@ -88,6 +88,7 @@ textarea:focus-visible,
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
+  text-decoration: none;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
@@ -338,6 +339,44 @@ textarea:focus-visible,
   margin-top: 18px;
 }
 
+.auth-links {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.auth-text-link {
+  align-self: center;
+  margin-top: 4px;
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.auth-text-link:hover {
+  text-decoration: underline;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 20px 0 12px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border-light);
+}
+
 .form-stack {
   display: flex;
   flex-direction: column;
@@ -394,6 +433,17 @@ textarea:focus-visible,
   border-radius: 8px;
   background: #fff5f5;
   color: #9b0010;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.form-notice {
+  margin-bottom: 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
   font-size: 12.5px;
   line-height: 1.45;
 }

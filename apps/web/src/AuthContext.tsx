@@ -21,8 +21,10 @@ type AuthStatus = "loading" | "anonymous" | "authenticated";
 interface AuthContextValue {
   status: AuthStatus;
   user: User | null;
+  telegramBotUsername: string | null;
   refresh: () => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
+  loginWithMagicToken: (token: string) => Promise<void>;
   logout: () => Promise<void>;
   clearSession: () => void;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
@@ -34,6 +36,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [user, setUser] = useState<User | null>(null);
+  const [telegramBotUsername, setTelegramBotUsername] = useState<string | null>(null);
 
   const clearSession = useCallback((): void => {
     setCsrfToken("");
@@ -44,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
   const refresh = useCallback(async (): Promise<void> => {
     try {
       const data = await apiRequest<MeResponse>("/api/auth/me");
+      setTelegramBotUsername(data.telegramBotUsername);
       if (!data.user || !data.csrfToken) {
         clearSession();
         return;
@@ -52,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
       setUser(data.user);
       setStatus("authenticated");
     } catch {
+      setTelegramBotUsername(null);
       clearSession();
     }
   }, [clearSession]);
@@ -72,6 +77,16 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
     const data = await apiRequest<AuthResponse>("/api/auth/login", {
       method: "POST",
       body: { username, password },
+    });
+    setCsrfToken(data.csrfToken);
+    setUser(data.user);
+    setStatus("authenticated");
+  }, []);
+
+  const loginWithMagicToken = useCallback(async (token: string): Promise<void> => {
+    const data = await apiRequest<AuthResponse>("/api/auth/magic-link/consume", {
+      method: "POST",
+      body: { token },
     });
     setCsrfToken(data.csrfToken);
     setUser(data.user);
@@ -111,14 +126,27 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
     () => ({
       status,
       user,
+      telegramBotUsername,
       refresh,
       login,
+      loginWithMagicToken,
       logout,
       clearSession,
       changePassword,
       savePreferences,
     }),
-    [status, user, refresh, login, logout, clearSession, changePassword, savePreferences],
+    [
+      status,
+      user,
+      telegramBotUsername,
+      refresh,
+      login,
+      loginWithMagicToken,
+      logout,
+      clearSession,
+      changePassword,
+      savePreferences,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

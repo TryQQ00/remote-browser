@@ -260,6 +260,14 @@ export class BrowserConnection {
     if (code === 4002 || code === 4003 || code === 4004) {
       this.running = false;
       this.setStatus("error", "Сеанс завершён. Войдите снова.");
+      try {
+        window.sessionStorage.setItem(
+          "rb:loginNotice",
+          "Доступ завершён или сессия отозвана. Войдите снова или получите новую персональную ссылку в Telegram-боте.",
+        );
+      } catch {
+        // Storage can be unavailable in strict privacy modes.
+      }
       this.callbacks.onAuthExpired();
       return;
     }
