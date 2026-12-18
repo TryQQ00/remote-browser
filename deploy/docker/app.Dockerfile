@@ -6,6 +6,7 @@ COPY package.json package-lock.json ./
 COPY apps/server/package.json apps/server/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY services/browser-agent/package.json services/browser-agent/package.json
+COPY services/telegram-bot/package.json services/telegram-bot/package.json
 COPY packages/protocol/package.json packages/protocol/package.json
 
 RUN npm ci --no-audit --no-fund
