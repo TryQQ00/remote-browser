@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { toPublicUser } from "../store.js";
+import { toPublicUser, toPublicUserForSession } from "../store.js";
 import {
   clearSessionCookie,
   createCsrfToken,
@@ -16,6 +16,8 @@ import {
   validatePassword,
   verifyPassword,
 } from "../passwords.js";
+import { SlidingWindowRateLimiter } from "../passwords.js";
+import { hashSessionToken } from "../security.js";
 import { WS_CLOSE_SESSION_REVOKED } from "@rb/protocol";
 
 const loginBodySchema = z.object({
@@ -28,12 +30,40 @@ const changePasswordBodySchema = z.object({
   newPassword: z.string().min(1).max(256),
 });
 
+const magicLinkBodySchema = z.object({
+  token: z.string().min(32).max(256),
+});
+
 function safeAuditUsername(value: string): string {
   return value.slice(0, 64).replace(/[\u0000-\u001f\u007f]/g, "");
 }
 
 export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { config, store, manager, rateLimiter, ticketStore } = ctx;
+  const magicLinkLimiter = new SlidingWindowRateLimiter(10 * 60 * 1000, 60);
+
+  const issueSession = (
+    request: { headers: Record<string, string | string[] | undefined>; ip: string },
+    reply: Parameters<typeof setSessionCookie>[0],
+    user: NonNullable<ReturnType<typeof store.findUserById>>,
+    authMethod: "password" | "telegram",
+  ): { csrfToken: string } => {
+    const { token, tokenHash } = createSessionToken();
+    const csrfToken = createCsrfToken();
+    const expiresAt = new Date(Date.now() + config.sessionTtlMs).toISOString();
+    store.createAuthSession({
+      userId: user.id,
+      tokenHash,
+      csrfToken,
+      expiresAt,
+      ip: request.ip,
+      userAgent: (request.headers["user-agent"] ?? "").toString().slice(0, 300),
+      authMethod,
+    });
+    store.recordLogin(user.id);
+    setSessionCookie(reply, config, token);
+    return { csrfToken };
+  };
 
   app.post("/api/auth/login", async (request, reply) => {
     const origin = request.headers.origin;
@@ -77,19 +107,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     }
 
     rateLimiter.recordSuccess(ip, user.username);
-    const { token, tokenHash } = createSessionToken();
-    const csrfToken = createCsrfToken();
-    const expiresAt = new Date(Date.now() + config.sessionTtlMs).toISOString();
-    store.createAuthSession({
-      userId: user.id,
-      tokenHash,
-      csrfToken,
-      expiresAt,
-      ip,
-      userAgent: (request.headers["user-agent"] ?? "").slice(0, 300),
-    });
-    store.recordLogin(user.id);
-    setSessionCookie(reply, config, token);
+    const { csrfToken } = issueSession(request, reply, user, "password");
     store.audit({
       actorUserId: user.id,
       actorUsername: user.username,
@@ -108,13 +126,62 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     { preHandler: ctx.authHook({ allowPasswordChange: true, optional: true }) },
     async (request) => {
       const auth = request.auth;
-      if (!auth) return { user: null, csrfToken: null };
+      if (!auth) return { user: null, csrfToken: null, telegramBotUsername: config.telegramBotUsername };
       return {
-        user: toPublicUser(auth.user),
+        user: toPublicUserForSession(auth.user, auth.session),
         csrfToken: auth.csrfToken,
+        telegramBotUsername: config.telegramBotUsername,
       };
     },
   );
+
+  app.post("/api/auth/magic-link/consume", async (request, reply) => {
+    const origin = request.headers.origin;
+    if (origin && !config.allowedOrigins.has(origin)) {
+      throw new HttpError(403, "invalid_origin", "Запрос с недопустимого источника");
+    }
+    const ip = getClientIp(request);
+    const limit = magicLinkLimiter.consume(ip);
+    if (!limit.allowed) {
+      reply.header("Retry-After", String(limit.retryAfterSeconds));
+      throw new HttpError(
+        429,
+        "too_many_attempts",
+        "Слишком много попыток. Повторите попытку позже.",
+      );
+    }
+    const parsed = magicLinkBodySchema.safeParse(request.body);
+    if (!parsed.success) {
+      throw new HttpError(400, "invalid_magic_link", "Ссылка недействительна или истекла");
+    }
+    const record = store.consumeMagicLink(hashSessionToken(parsed.data.token));
+    if (!record) {
+      throw new HttpError(400, "invalid_magic_link", "Ссылка недействительна или истекла");
+    }
+    const user = store.findUserById(record.userId);
+    if (
+      !user ||
+      user.disabled === 1 ||
+      user.role !== "employee" ||
+      user.telegram_login_enabled !== 1 ||
+      user.telegram_user_id === null
+    ) {
+      throw new HttpError(400, "invalid_magic_link", "Ссылка недействительна или истекла");
+    }
+    const { csrfToken } = issueSession(request, reply, user, "telegram");
+    store.audit({
+      actorUserId: user.id,
+      actorUsername: user.username,
+      action: "login_succeeded",
+      ip,
+      details: { method: "telegram" },
+    });
+    request.log.info({ userId: user.id }, "user signed in via telegram");
+    return {
+      user: toPublicUserForSession(user, { auth_method: "telegram" }),
+      csrfToken,
+    };
+  });
 
   app.post(
     "/api/auth/logout",

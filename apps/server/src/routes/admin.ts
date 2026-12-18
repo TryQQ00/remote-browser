@@ -8,6 +8,7 @@ import type { AppContext } from "../context.js";
 import { HttpError } from "../errors.js";
 import { getClientIp } from "../auth.js";
 import { collectHostMetrics } from "../metrics.js";
+import { generateOpaqueToken, hashSessionToken } from "../security.js";
 import {
   generateTemporaryPassword,
   hashPassword,
@@ -45,6 +46,7 @@ const updateUserBodySchema = z.object({
   disabled: z.boolean().optional(),
   role: z.enum(["admin", "employee"]).optional(),
   displayName: z.string().min(1).max(200).optional(),
+  telegramLoginEnabled: z.boolean().optional(),
 });
 
 async function releaseAgentWorkspace(
@@ -72,11 +74,28 @@ async function releaseAgentWorkspace(
 export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { store, manager, agents, config, workspaces } = ctx;
 
+  const revokeTelegramTokens = (userId: string): { magicLinks: number; invites: number } => ({
+    magicLinks: store.revokeMagicLinksForUser(userId),
+    invites: store.revokeTelegramInvitesForUser(userId),
+  });
+
+  const revokeSessionsAndConnections = (userId: string, code: number, reason: string): void => {
+    store.revokeAllUserSessions(userId);
+    manager.terminateUserConnections(userId, code, reason);
+  };
+
   app.get(
     "/api/admin/users",
     { preHandler: ctx.adminHook() },
     async () => {
       const workspaceByUser = new Map(store.listWorkspaces().map((workspace) => [workspace.user_id, workspace]));
+      const pendingInvites = new Map(
+        store.listActiveTelegramInvites().map((invite) => [invite.user_id, invite.expires_at]),
+      );
+      const sessionsByUser = new Map<string, number>();
+      for (const session of store.listActiveAuthSessions()) {
+        sessionsByUser.set(session.user_id, (sessionsByUser.get(session.user_id) ?? 0) + 1);
+      }
       return {
         users: store.listUsers().map((user) => {
           const workspace = workspaceByUser.get(user.id);
@@ -89,6 +108,14 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
                 }
               : null,
             connected: manager.hasConnections(user.id),
+            activeSessions: sessionsByUser.get(user.id) ?? 0,
+            telegram: {
+              userId: user.telegram_user_id,
+              username: user.telegram_username,
+              linkedAt: user.telegram_linked_at,
+              loginEnabled: user.telegram_login_enabled === 1,
+              pendingInviteExpiresAt: pendingInvites.get(user.id) ?? null,
+            },
           };
         }),
       };
@@ -175,6 +202,25 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       const nextRole = (parsed.data.role ?? target.role) as Role;
       const disabling = nextDisabled && target.disabled === 0;
       const roleChanged = nextRole !== target.role;
+      const currentTelegramLogin = target.telegram_login_enabled === 1;
+      if (parsed.data.telegramLoginEnabled === true && (target.role === "admin" || nextRole === "admin")) {
+        throw new HttpError(
+          409,
+          "admin_password_login_only",
+          "Для администраторов вход через Telegram недоступен",
+        );
+      }
+      if (parsed.data.telegramLoginEnabled === true && target.telegram_user_id === null) {
+        throw new HttpError(409, "telegram_not_linked", "Сначала привяжите Telegram-аккаунт");
+      }
+      if (parsed.data.telegramLoginEnabled === true && nextDisabled) {
+        throw new HttpError(409, "user_disabled", "Сначала включите пользователя");
+      }
+      const nextTelegramLogin =
+        nextRole === "admin" || nextDisabled
+          ? false
+          : (parsed.data.telegramLoginEnabled ?? currentTelegramLogin);
+      const telegramLoginDisabling = currentTelegramLogin && !nextTelegramLogin;
 
       if (disabling && target.id === actor.user.id) {
         throw new HttpError(409, "self_lockout", "Нельзя отключить собственную учётную запись");
@@ -204,8 +250,11 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       if (nextDisabled !== (target.disabled === 1)) {
         store.setUserDisabled(target.id, nextDisabled);
       }
+      if (nextTelegramLogin !== currentTelegramLogin) {
+        store.setTelegramLoginEnabled(target.id, nextTelegramLogin);
+      }
 
-      const needsSessionRevocation = disabling || roleChanged;
+      const needsSessionRevocation = disabling || roleChanged || telegramLoginDisabling;
       if (needsSessionRevocation) {
         store.revokeAllUserSessions(target.id);
         manager.terminateUserConnections(
@@ -213,6 +262,9 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
           WS_CLOSE_SESSION_REVOKED,
           "session_revoked",
         );
+      }
+      if (disabling || roleChanged || telegramLoginDisabling) {
+        revokeTelegramTokens(target.id);
       }
       if (disabling) {
         const workspace = store.getWorkspaceByUserId(target.id);
@@ -243,6 +295,8 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
           role: nextRole,
           roleChanged,
           displayNameChanged: parsed.data.displayName !== undefined,
+          telegramLoginEnabled: nextTelegramLogin,
+          telegramLoginChanged: nextTelegramLogin !== currentTelegramLogin,
         },
       });
       const updated = store.findUserById(target.id);
@@ -275,6 +329,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       store.updateUserPassword(target.id, passwordHash, true);
       store.revokeAllUserSessions(target.id);
       manager.terminateUserConnections(target.id, WS_CLOSE_SESSION_REVOKED, "session_revoked");
+      revokeTelegramTokens(target.id);
       store.audit({
         actorUserId: actor.user.id,
         actorUsername: actor.user.username,
@@ -402,6 +457,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       );
       store.revokeAllUserSessions(target.id);
       manager.terminateUserConnections(target.id, WS_CLOSE_TERMINATED, "workspace_released");
+      revokeTelegramTokens(target.id);
       store.audit({
         actorUserId: actor.user.id,
         actorUsername: actor.user.username,
@@ -412,6 +468,153 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         details: { slotId: slot.id },
       });
       reply.code(204).send();
+    },
+  );
+
+  app.post(
+    "/api/admin/users/:id/telegram/invite",
+    { preHandler: ctx.adminHook({ csrf: true }) },
+    async (request, reply) => {
+      const actor = request.auth;
+      if (!actor) throw new HttpError(401, "unauthorized", "Требуется вход");
+      const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+      if (!params.success) throw new HttpError(404, "user_not_found", "Пользователь не найден");
+      const target = store.findUserById(params.data.id);
+      if (!target) throw new HttpError(404, "user_not_found", "Пользователь не найден");
+      if (target.role === "admin") {
+        throw new HttpError(409, "admin_password_login_only", "Для администраторов вход через Telegram недоступен");
+      }
+      if (target.disabled === 1) {
+        throw new HttpError(409, "user_disabled", "Сначала включите пользователя");
+      }
+      if (target.telegram_user_id !== null) {
+        throw new HttpError(409, "telegram_already_linked", "Telegram-аккаунт уже привязан");
+      }
+      const code = generateOpaqueToken(32);
+      const expiresAt = new Date(Date.now() + config.telegramInviteTtlMs).toISOString();
+      store.createTelegramInvite(target.id, hashSessionToken(code), expiresAt);
+      store.audit({
+        actorUserId: actor.user.id,
+        actorUsername: actor.user.username,
+        action: "telegram_invite_created",
+        targetUserId: target.id,
+        targetUsername: target.username,
+        ip: getClientIp(request),
+        details: { expiresAt },
+      });
+      const invitationUrl =
+        config.telegramBotUsername !== null
+          ? `https://t.me/${config.telegramBotUsername}?start=${encodeURIComponent(code)}`
+          : null;
+      reply.code(201).send({
+        code,
+        invitationUrl,
+        expiresAt,
+        telegramBotUsername: config.telegramBotUsername,
+      });
+    },
+  );
+
+  app.delete(
+    "/api/admin/users/:id/telegram",
+    { preHandler: ctx.adminHook({ csrf: true }) },
+    async (request, reply) => {
+      const actor = request.auth;
+      if (!actor) throw new HttpError(401, "unauthorized", "Требуется вход");
+      const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+      if (!params.success) throw new HttpError(404, "user_not_found", "Пользователь не найден");
+      const target = store.findUserById(params.data.id);
+      if (!target) throw new HttpError(404, "user_not_found", "Пользователь не найден");
+      if (target.id === actor.user.id) {
+        throw new HttpError(409, "self_action", "Нельзя отвязать Telegram у собственной учётной записи");
+      }
+      store.clearTelegramBinding(target.id);
+      revokeTelegramTokens(target.id);
+      revokeSessionsAndConnections(target.id, WS_CLOSE_SESSION_REVOKED, "telegram_unlinked");
+      store.audit({
+        actorUserId: actor.user.id,
+        actorUsername: actor.user.username,
+        action: "telegram_unbound",
+        targetUserId: target.id,
+        targetUsername: target.username,
+        ip: getClientIp(request),
+      });
+      reply.code(204).send();
+    },
+  );
+
+  app.post(
+    "/api/admin/users/:id/telegram/revoke-links",
+    { preHandler: ctx.adminHook({ csrf: true }) },
+    async (request) => {
+      const actor = request.auth;
+      if (!actor) throw new HttpError(401, "unauthorized", "Требуется вход");
+      const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+      if (!params.success) throw new HttpError(404, "user_not_found", "Пользователь не найден");
+      const target = store.findUserById(params.data.id);
+      if (!target) throw new HttpError(404, "user_not_found", "Пользователь не найден");
+      const revoked = revokeTelegramTokens(target.id);
+      store.audit({
+        actorUserId: actor.user.id,
+        actorUsername: actor.user.username,
+        action: "telegram_links_revoked",
+        targetUserId: target.id,
+        targetUsername: target.username,
+        ip: getClientIp(request),
+        details: revoked,
+      });
+      return revoked;
+    },
+  );
+
+  app.post(
+    "/api/admin/users/:id/reassign-workspace",
+    { preHandler: ctx.adminHook({ csrf: true }) },
+    async (request, reply) => {
+      const actor = request.auth;
+      if (!actor) throw new HttpError(401, "unauthorized", "Требуется вход");
+      const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+      if (!params.success) throw new HttpError(404, "user_not_found", "Пользователь не найден");
+      const target = store.findUserById(params.data.id);
+      if (!target) throw new HttpError(404, "user_not_found", "Пользователь не найден");
+      if (target.id === actor.user.id) {
+        throw new HttpError(409, "self_action", "Нельзя переназначить рабочее место собственной учётной записи");
+      }
+      if (target.disabled === 1) {
+        throw new HttpError(409, "user_disabled", "Сначала включите пользователя");
+      }
+      const previous = store.getWorkspaceByUserId(target.id);
+      if (previous) {
+        const previousSlot = workspaces.getSlot(previous.slot_id);
+        if (previousSlot) {
+          await releaseAgentWorkspace(
+            ctx,
+            previous.id,
+            previousSlot,
+            { userId: actor.user.id, username: actor.user.username },
+            false,
+          );
+        } else {
+          store.deleteWorkspaceById(previous.id);
+        }
+        revokeTelegramTokens(target.id);
+        revokeSessionsAndConnections(target.id, WS_CLOSE_TERMINATED, "workspace_reassigned");
+      }
+      const ensured = workspaces.ensureForUser(target.id, previous?.slot_id);
+      store.audit({
+        actorUserId: actor.user.id,
+        actorUsername: actor.user.username,
+        action: "workspace_reassigned",
+        targetUserId: target.id,
+        targetUsername: target.username,
+        ip: getClientIp(request),
+        details: { previousSlotId: previous?.slot_id ?? null, slotId: ensured.slot.id },
+      });
+      reply.code(200).send({
+        ok: true,
+        slotId: ensured.slot.id,
+        workspaceRecreated: previous !== undefined,
+      });
     },
   );
 

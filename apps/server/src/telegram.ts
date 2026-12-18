@@ -1,0 +1,190 @@
+import type { AppConfig } from "./config.js";
+import type { ConnectionManager } from "./bridges.js";
+import { HttpError } from "./errors.js";
+import { SlidingWindowRateLimiter } from "./passwords.js";
+import { generateOpaqueToken, hashSessionToken } from "./security.js";
+import type { Store, UserRecord } from "./store.js";
+import type { WorkspaceService } from "./workspaces.js";
+import { WS_CLOSE_SESSION_REVOKED } from "@rb/protocol";
+
+export interface TelegramBotStatus {
+  linked: boolean;
+  authorized: boolean;
+  loginEnabled: boolean;
+  disabled: boolean;
+  admin: boolean;
+  displayName: string | null;
+  workspaceAssigned: boolean;
+  connected: boolean;
+  activeSessions: number;
+  lastLoginAt: string | null;
+}
+
+function linkedUserOrThrow(store: Store, telegramUserId: string): UserRecord {
+  const user = store.findUserByTelegramId(telegramUserId);
+  if (!user) {
+    throw new HttpError(404, "telegram_not_linked", "Telegram-аккаунт не привязан к сотруднику");
+  }
+  return user;
+}
+
+function assertEmployeeAccess(user: UserRecord): void {
+  if (user.role === "admin") {
+    throw new HttpError(403, "telegram_admin_disabled", "Вход через Telegram для администраторов недоступен");
+  }
+  if (user.disabled === 1) {
+    throw new HttpError(403, "telegram_access_revoked", "Доступ сотрудника отключён");
+  }
+  if (user.telegram_login_enabled !== 1) {
+    throw new HttpError(403, "telegram_login_disabled", "Вход через Telegram запрещён администратором");
+  }
+}
+
+/**
+ * Trusted application-side operations for the Telegram bot. The bot supplies
+ * a Telegram user id; authorization is always resolved against the linked
+ * employee record, never the Telegram username.
+ */
+export class TelegramService {
+  private readonly linkLimiter = new SlidingWindowRateLimiter(60_000, 6);
+
+  constructor(
+    private readonly config: AppConfig,
+    private readonly store: Store,
+    private readonly workspaces: WorkspaceService,
+    private readonly manager: ConnectionManager,
+  ) {}
+
+  getStatus(telegramUserId: string, telegramUsername: string | null): TelegramBotStatus {
+    const user = this.store.findUserByTelegramId(telegramUserId);
+    if (!user) {
+      return {
+        linked: false,
+        authorized: false,
+        loginEnabled: false,
+        disabled: false,
+        admin: false,
+        displayName: null,
+        workspaceAssigned: false,
+        connected: false,
+        activeSessions: 0,
+        lastLoginAt: null,
+      };
+    }
+    if (telegramUsername !== user.telegram_username) {
+      this.store.setTelegramUsername(user.id, telegramUsername);
+    }
+    const activeSessions = this.store
+      .listActiveAuthSessions()
+      .filter((session) => session.user_id === user.id).length;
+    const authorized = user.role === "employee" && user.disabled === 0 && user.telegram_login_enabled === 1;
+    return {
+      linked: true,
+      authorized,
+      loginEnabled: user.telegram_login_enabled === 1,
+      disabled: user.disabled === 1,
+      admin: user.role === "admin",
+      displayName: user.display_name,
+      workspaceAssigned: Boolean(this.store.getWorkspaceByUserId(user.id)),
+      connected: this.manager.hasConnections(user.id),
+      activeSessions,
+      lastLoginAt: user.last_login_at,
+    };
+  }
+
+  issueLoginLink(input: { telegramUserId: string; telegramUsername: string | null }): {
+    url: string;
+    expiresAt: string;
+    displayName: string;
+    ttlMinutes: number;
+  } {
+    if (this.config.nodeEnv === "production" && !this.config.publicOrigin.startsWith("https://")) {
+      throw new HttpError(503, "insecure_origin", "Публичный адрес сервиса должен использовать HTTPS");
+    }
+    const user = linkedUserOrThrow(this.store, input.telegramUserId);
+    assertEmployeeAccess(user);
+    if (input.telegramUsername !== user.telegram_username) {
+      this.store.setTelegramUsername(user.id, input.telegramUsername);
+    }
+    const rate = this.linkLimiter.consume(user.id);
+    if (!rate.allowed) {
+      throw new HttpError(429, "telegram_rate_limited", "Слишком часто. Попробуйте чуть позже");
+    }
+    // A new employee receives the sticky slot on first browser access, just
+    // like a regular web login. If all slots are busy, the bot reports it.
+    const ensured = this.workspaces.ensureForUser(user.id);
+    const rawToken = generateOpaqueToken(32);
+    const expiresAt = new Date(Date.now() + this.config.magicLinkTtlMs).toISOString();
+    this.store.createMagicLink(user.id, hashSessionToken(rawToken), expiresAt);
+    this.store.audit({
+      actorUsername: "telegram-bot",
+      action: "magic_link_issued",
+      targetUserId: user.id,
+      targetUsername: user.username,
+      details: { slotId: ensured.slot.id, expiresAt },
+    });
+    return {
+      url: `${this.config.publicOrigin}/magic#t=${encodeURIComponent(rawToken)}`,
+      expiresAt,
+      displayName: user.display_name,
+      ttlMinutes: Math.max(1, Math.round(this.config.magicLinkTtlMs / 60_000)),
+    };
+  }
+
+  terminateSessions(telegramUserId: string): void {
+    const user = linkedUserOrThrow(this.store, telegramUserId);
+    assertEmployeeAccess(user);
+    this.store.revokeAllUserSessions(user.id);
+    this.store.revokeMagicLinksForUser(user.id);
+    this.manager.terminateUserConnections(user.id, WS_CLOSE_SESSION_REVOKED, "session_revoked_by_telegram");
+    this.store.audit({
+      actorUsername: "telegram-bot",
+      action: "telegram_sessions_terminated",
+      targetUserId: user.id,
+      targetUsername: user.username,
+    });
+  }
+
+  claimInvite(input: {
+    code: string;
+    telegramUserId: string;
+    telegramUsername: string | null;
+  }): { displayName: string } {
+    if (input.code.length < 16 || input.code.length > 256) {
+      throw new HttpError(400, "invalid_invite", "Приглашение недействительно или истекло");
+    }
+    const result = this.store.claimTelegramInvite({
+      codeHash: hashSessionToken(input.code),
+      telegramUserId: input.telegramUserId,
+      telegramUsername: input.telegramUsername,
+    });
+    if (!result.ok) {
+      const messages: Record<typeof result.reason, string> = {
+        invalid: "Приглашение недействительно или истекло",
+        already_linked: "Telegram-аккаунт сотрудника уже привязан",
+        telegram_taken: "Этот Telegram-аккаунт уже привязан к другому сотруднику",
+        not_employee: "Привязка Telegram доступна только сотрудникам",
+        disabled: "Учётная запись сотрудника отключена",
+      };
+      const errors: Record<
+        typeof result.reason,
+        { status: number; code: string }
+      > = {
+        invalid: { status: 400, code: "invalid_invite" },
+        already_linked: { status: 409, code: "telegram_already_linked" },
+        telegram_taken: { status: 409, code: "telegram_taken" },
+        not_employee: { status: 403, code: "telegram_admin_disabled" },
+        disabled: { status: 403, code: "telegram_access_revoked" },
+      };
+      const mapped = errors[result.reason];
+      throw new HttpError(mapped.status, mapped.code, messages[result.reason]);
+    }
+    this.store.audit({
+      actorUsername: "telegram-bot",
+      action: "telegram_invite_claimed",
+      targetUserId: result.user.id,
+      targetUsername: result.user.username,
+    });
+    return { displayName: result.user.display_name };
+  }
+}

@@ -16,9 +16,13 @@ const rawConfigSchema = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((value) => value === "true"),
-  SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(720).default(12),
+  SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(2160).default(168),
   AGENT_SHARED_SECRET: secretSchema,
   INTERNAL_API_SECRET: secretSchema,
+  BOT_INTERNAL_SECRET: secretSchema.optional(),
+  TELEGRAM_BOT_USERNAME: z.string().max(64).optional(),
+  MAGIC_LINK_TTL_MINUTES: z.coerce.number().int().min(1).max(60).default(5),
+  TELEGRAM_INVITE_TTL_MINUTES: z.coerce.number().int().min(1).max(43_200).default(1_440),
   BROWSER_SLOTS: z.string().min(1),
   APP_INTERNAL_URL: z.string().url(),
   START_URL: z
@@ -62,6 +66,10 @@ export interface AppConfig {
   sessionTtlMs: number;
   agentSharedSecret: string;
   internalApiSecret: string;
+  botInternalSecret: string | null;
+  telegramBotUsername: string | null;
+  magicLinkTtlMs: number;
+  telegramInviteTtlMs: number;
   slots: SlotConfig[];
   appInternalUrl: string;
   startUrl: string;
@@ -78,6 +86,15 @@ export interface AppConfig {
 
 function normalizeOrigin(value: string): string {
   return new URL(value).origin;
+}
+
+function normalizeBotUsername(value: string | undefined): string | null {
+  if (!value) return null;
+  const normalized = value.trim().replace(/^@/, "");
+  if (!/^[A-Za-z0-9_]{4,32}$/.test(normalized)) {
+    throw new Error("TELEGRAM_BOT_USERNAME: ожидается имя бота без @ (4–32 символа)");
+  }
+  return normalized;
 }
 
 export function parseSlots(raw: string): SlotConfig[] {
@@ -154,6 +171,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     sessionTtlMs: raw.SESSION_TTL_HOURS * 60 * 60 * 1000,
     agentSharedSecret: raw.AGENT_SHARED_SECRET,
     internalApiSecret: raw.INTERNAL_API_SECRET,
+    botInternalSecret: raw.BOT_INTERNAL_SECRET ?? null,
+    telegramBotUsername: normalizeBotUsername(raw.TELEGRAM_BOT_USERNAME),
+    magicLinkTtlMs: raw.MAGIC_LINK_TTL_MINUTES * 60 * 1000,
+    telegramInviteTtlMs: raw.TELEGRAM_INVITE_TTL_MINUTES * 60 * 1000,
     slots: parseSlots(raw.BROWSER_SLOTS),
     appInternalUrl: raw.APP_INTERNAL_URL.replace(/\/$/, ""),
     startUrl: raw.START_URL,

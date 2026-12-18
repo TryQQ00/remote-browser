@@ -110,7 +110,11 @@ export function createAuthHook(
       if (options.optional) return;
       throw new HttpError(401, "unauthorized", "Требуется вход");
     }
-    if (auth.user.must_change_password === 1 && !options.allowPasswordChange) {
+    if (
+      auth.user.must_change_password === 1 &&
+      auth.session.auth_method === "password" &&
+      !options.allowPasswordChange
+    ) {
       throw new HttpError(403, "password_change_required", "Необходимо сменить временный пароль");
     }
     if (options.csrf) {

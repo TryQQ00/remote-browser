@@ -4,6 +4,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 export type Role = "admin" | "employee";
+export type AuthMethod = "password" | "telegram";
 
 export interface UserRecord {
   id: string;
@@ -19,6 +20,10 @@ export interface UserRecord {
   last_login_at: string | null;
   last_active_at: string | null;
   password_changed_at: string | null;
+  telegram_user_id: string | null;
+  telegram_username: string | null;
+  telegram_login_enabled: number;
+  telegram_linked_at: string | null;
 }
 
 export interface PublicUser {
@@ -49,7 +54,25 @@ export interface AuthSessionRecord {
   revoked_at: string | null;
   ip: string | null;
   user_agent: string | null;
+  auth_method: AuthMethod;
 }
+
+export interface TelegramInviteRecord {
+  id: string;
+  user_id: string;
+  code_hash: string;
+  created_at: string;
+  expires_at: string;
+  used_at: string | null;
+  revoked_at: string | null;
+}
+
+export type TelegramInviteClaimResult =
+  | { ok: true; user: UserRecord }
+  | {
+      ok: false;
+      reason: "invalid" | "already_linked" | "telegram_taken" | "not_employee" | "disabled";
+    };
 
 export interface AuthContext {
   session: AuthSessionRecord;
@@ -100,7 +123,7 @@ export interface AuditRecord {
   details: string | null;
 }
 
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: string[] = [
   `
   CREATE TABLE users (
     id TEXT PRIMARY KEY,
@@ -187,6 +210,39 @@ const MIGRATIONS: string[] = [
     updated_at TEXT NOT NULL
   );
   `,
+  `
+  ALTER TABLE users ADD COLUMN telegram_user_id TEXT;
+  ALTER TABLE users ADD COLUMN telegram_username TEXT;
+  ALTER TABLE users ADD COLUMN telegram_login_enabled INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN telegram_linked_at TEXT;
+  CREATE UNIQUE INDEX idx_users_telegram_user_id ON users(telegram_user_id);
+
+  ALTER TABLE auth_sessions ADD COLUMN auth_method TEXT NOT NULL DEFAULT 'password';
+
+  CREATE TABLE magic_links (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    revoked_at TEXT
+  );
+  CREATE INDEX idx_magic_links_user ON magic_links(user_id);
+  CREATE INDEX idx_magic_links_expires ON magic_links(expires_at);
+
+  CREATE TABLE telegram_invites (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    revoked_at TEXT
+  );
+  CREATE INDEX idx_telegram_invites_user ON telegram_invites(user_id);
+  CREATE INDEX idx_telegram_invites_expires ON telegram_invites(expires_at);
+  `,
 ];
 
 function nowIso(): string {
@@ -218,6 +274,20 @@ export function toPublicUser(user: UserRecord): PublicUser {
     lastLoginAt: user.last_login_at,
     lastActiveAt: user.last_active_at,
   };
+}
+
+export function toPublicUserForSession(
+  user: UserRecord,
+  session: Pick<AuthSessionRecord, "auth_method">,
+): PublicUser {
+  const result = toPublicUser(user);
+  if (session.auth_method === "telegram") {
+    // The forced password-change step protects the password fallback. A
+    // Telegram-authorized employee must be able to enter the workspace
+    // directly; a later password login still enforces the flag.
+    result.mustChangePassword = false;
+  }
+  return result;
 }
 
 function toIsoString(value: unknown): string {
@@ -291,6 +361,12 @@ export class Store {
       .get(username) as UserRecord | undefined;
   }
 
+  findUserByTelegramId(telegramUserId: string): UserRecord | undefined {
+    return this.db
+      .prepare("SELECT * FROM users WHERE telegram_user_id = ?")
+      .get(telegramUserId) as UserRecord | undefined;
+  }
+
   listUsers(): UserRecord[] {
     return this.db
       .prepare("SELECT * FROM users ORDER BY created_at ASC, username COLLATE NOCASE ASC")
@@ -361,6 +437,32 @@ export class Store {
       .run(JSON.stringify(preferences), nowIso(), userId);
   }
 
+  setTelegramUsername(userId: string, username: string | null): void {
+    this.db
+      .prepare("UPDATE users SET telegram_username = ?, updated_at = ? WHERE id = ?")
+      .run(username, nowIso(), userId);
+  }
+
+  setTelegramLoginEnabled(userId: string, enabled: boolean): void {
+    this.db
+      .prepare("UPDATE users SET telegram_login_enabled = ?, updated_at = ? WHERE id = ?")
+      .run(enabled ? 1 : 0, nowIso(), userId);
+  }
+
+  clearTelegramBinding(userId: string): void {
+    this.db
+      .prepare(
+        `UPDATE users
+         SET telegram_user_id = NULL,
+             telegram_username = NULL,
+             telegram_login_enabled = 0,
+             telegram_linked_at = NULL,
+             updated_at = ?
+         WHERE id = ?`,
+      )
+      .run(nowIso(), userId);
+  }
+
   recordLogin(userId: string): void {
     const now = nowIso();
     this.db
@@ -381,14 +483,15 @@ export class Store {
     expiresAt: string;
     ip: string | null;
     userAgent: string | null;
+    authMethod?: AuthMethod;
   }): string {
     const id = randomUUID();
     const now = nowIso();
     this.db
       .prepare(
         `INSERT INTO auth_sessions
-          (id, user_id, token_hash, csrf_token, created_at, last_seen_at, expires_at, ip, user_agent)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, user_id, token_hash, csrf_token, created_at, last_seen_at, expires_at, ip, user_agent, auth_method)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -400,6 +503,7 @@ export class Store {
         input.expiresAt,
         input.ip,
         input.userAgent,
+        input.authMethod ?? "password",
       );
     return id;
   }
@@ -466,6 +570,194 @@ export class Store {
       .all(nowIso()) as unknown as Array<
       AuthSessionRecord & { username: string; display_name: string }
     >;
+  }
+
+  // ---- Telegram binding, magic links and one-time invitations -------------
+
+  createMagicLink(userId: string, tokenHash: string, expiresAt: string): string {
+    const id = randomUUID();
+    const now = nowIso();
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db
+        .prepare(
+          "UPDATE magic_links SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL",
+        )
+        .run(now, userId);
+      this.db
+        .prepare(
+          "INSERT INTO magic_links (id, user_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run(id, userId, tokenHash, now, expiresAt);
+      this.db.exec("COMMIT");
+      return id;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  consumeMagicLink(tokenHash: string, now = nowIso()): { userId: string; expiresAt: string } | undefined {
+    const row = this.db
+      .prepare(
+        `UPDATE magic_links SET used_at = ?
+         WHERE token_hash = ? AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?
+         RETURNING user_id, expires_at`,
+      )
+      .get(now, tokenHash, now) as { user_id: string; expires_at: string } | undefined;
+    if (!row) return undefined;
+    return { userId: row.user_id, expiresAt: row.expires_at };
+  }
+
+  revokeMagicLinksForUser(userId: string): number {
+    const result = this.db
+      .prepare(
+        "UPDATE magic_links SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL",
+      )
+      .run(nowIso(), userId);
+    return Number(result.changes);
+  }
+
+  deleteExpiredMagicLinks(now = nowIso()): number {
+    const result = this.db
+      .prepare("DELETE FROM magic_links WHERE expires_at <= ? OR used_at IS NOT NULL OR revoked_at IS NOT NULL")
+      .run(now);
+    return Number(result.changes);
+  }
+
+  createTelegramInvite(userId: string, codeHash: string, expiresAt: string): string {
+    const id = randomUUID();
+    const now = nowIso();
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db
+        .prepare(
+          "UPDATE telegram_invites SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL",
+        )
+        .run(now, userId);
+      this.db
+        .prepare(
+          "INSERT INTO telegram_invites (id, user_id, code_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run(id, userId, codeHash, now, expiresAt);
+      this.db.exec("COMMIT");
+      return id;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  revokeTelegramInvitesForUser(userId: string): number {
+    const result = this.db
+      .prepare(
+        "UPDATE telegram_invites SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL",
+      )
+      .run(nowIso(), userId);
+    return Number(result.changes);
+  }
+
+  listActiveTelegramInvites(): Array<{ user_id: string; expires_at: string }> {
+    return this.db
+      .prepare(
+        `SELECT user_id, expires_at FROM telegram_invites
+         WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > ?
+         ORDER BY created_at DESC`,
+      )
+      .all(nowIso()) as unknown as Array<{ user_id: string; expires_at: string }>;
+  }
+
+  claimTelegramInvite(input: {
+    codeHash: string;
+    telegramUserId: string;
+    telegramUsername: string | null;
+  }): TelegramInviteClaimResult {
+    const now = nowIso();
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const invite = this.db
+        .prepare("SELECT * FROM telegram_invites WHERE code_hash = ?")
+        .get(input.codeHash) as TelegramInviteRecord | undefined;
+      if (
+        !invite ||
+        invite.used_at !== null ||
+        invite.revoked_at !== null ||
+        invite.expires_at <= now
+      ) {
+        this.db.exec("ROLLBACK");
+        return { ok: false, reason: "invalid" };
+      }
+      const user = this.findUserById(invite.user_id);
+      if (!user) {
+        this.db.exec("ROLLBACK");
+        return { ok: false, reason: "invalid" };
+      }
+      if (user.disabled === 1) {
+        this.db.exec("ROLLBACK");
+        return { ok: false, reason: "disabled" };
+      }
+      if (user.role !== "employee") {
+        this.db.exec("ROLLBACK");
+        return { ok: false, reason: "not_employee" };
+      }
+      if (user.telegram_user_id !== null) {
+        this.db.exec("ROLLBACK");
+        return { ok: false, reason: "already_linked" };
+      }
+      const existing = this.findUserByTelegramId(input.telegramUserId);
+      if (existing && existing.id !== user.id) {
+        this.db.exec("ROLLBACK");
+        return { ok: false, reason: "telegram_taken" };
+      }
+      const consumed = this.db
+        .prepare(
+          "UPDATE telegram_invites SET used_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL",
+        )
+        .run(now, invite.id);
+      if (Number(consumed.changes) !== 1) {
+        this.db.exec("ROLLBACK");
+        return { ok: false, reason: "invalid" };
+      }
+      this.db
+        .prepare(
+          `UPDATE users
+           SET telegram_user_id = ?,
+               telegram_username = ?,
+               telegram_linked_at = ?,
+               updated_at = ?
+           WHERE id = ?`,
+        )
+        .run(input.telegramUserId, input.telegramUsername, now, now, user.id);
+      this.db
+        .prepare(
+          "UPDATE telegram_invites SET revoked_at = ? WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL",
+        )
+        .run(now, user.id);
+      this.db.exec("COMMIT");
+      const updated = this.findUserById(user.id);
+      if (!updated) throw new Error("Не удалось привязать Telegram");
+      return { ok: true, user: updated };
+    } catch (error) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        // Transaction may already be rolled back by SQLite on a constraint error.
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes("UNIQUE") && message.includes("telegram_user_id")) {
+        return { ok: false, reason: "telegram_taken" };
+      }
+      throw error;
+    }
+  }
+
+  deleteExpiredTelegramInvites(now = nowIso()): number {
+    const result = this.db
+      .prepare(
+        "DELETE FROM telegram_invites WHERE expires_at <= ? OR used_at IS NOT NULL OR revoked_at IS NOT NULL",
+      )
+      .run(now);
+    return Number(result.changes);
   }
 
   // ---- Workspaces --------------------------------------------------------

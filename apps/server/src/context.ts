@@ -9,6 +9,7 @@ import type { AuthHook, SessionTouchTracker } from "./auth.js";
 import type { Store } from "./store.js";
 import type { TrafficCounter } from "./traffic.js";
 import type { WorkspaceService } from "./workspaces.js";
+import type { TelegramService } from "./telegram.js";
 
 export interface AppContext {
   config: AppConfig;
@@ -16,6 +17,7 @@ export interface AppContext {
   errorReporter: ErrorReporter;
   traffic: TrafficCounter;
   workspaces: WorkspaceService;
+  telegram: TelegramService;
   agents: AgentClient;
   files: FileService;
   manager: ConnectionManager;

@@ -219,3 +219,58 @@ export class TicketStore {
     }
   }
 }
+
+/**
+ * Small in-process limiter for unauthenticated token redemption and for
+ * issuing links from the trusted bot channel. It counts every accepted
+ * request in a sliding window and is intentionally independent of the
+ * password-login failure buckets.
+ */
+export class SlidingWindowRateLimiter {
+  private readonly buckets = new Map<string, number[]>();
+  private lastSweep = Date.now();
+
+  constructor(
+    private readonly windowMs: number,
+    private readonly maxRequests: number,
+  ) {}
+
+  consume(key: string): { allowed: boolean; retryAfterSeconds: number } {
+    const now = Date.now();
+    this.sweep(now);
+    const timestamps = (this.buckets.get(key) ?? []).filter((timestamp) => now - timestamp < this.windowMs);
+    if (timestamps.length >= this.maxRequests) {
+      this.buckets.set(key, timestamps);
+      const oldest = timestamps[0] ?? now;
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.max(1, Math.ceil((oldest + this.windowMs - now) / 1000)),
+      };
+    }
+    timestamps.push(now);
+    this.buckets.set(key, timestamps);
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+
+  private sweep(now: number): void {
+    if (now - this.lastSweep < 60_000) return;
+    this.lastSweep = now;
+    for (const [key, timestamps] of this.buckets.entries()) {
+      const live = timestamps.filter((timestamp) => now - timestamp < this.windowMs);
+      if (live.length === 0) {
+        this.buckets.delete(key);
+      } else {
+        this.buckets.set(key, live);
+      }
+    }
+    if (this.buckets.size > 20_000) {
+      const excess = this.buckets.size - 20_000;
+      let removed = 0;
+      for (const key of this.buckets.keys()) {
+        this.buckets.delete(key);
+        removed += 1;
+        if (removed >= excess) break;
+      }
+    }
+  }
+}

@@ -34,7 +34,7 @@ export class WorkspaceService {
     return constantTimeEqual(this.tokenFor(workspaceId), token);
   }
 
-  ensureForUser(userId: string): EnsuredWorkspace {
+  ensureForUser(userId: string, preferNotSlotId?: string): EnsuredWorkspace {
     const existing = this.store.getWorkspaceByUserId(userId);
     if (existing) {
       const slot = this.slotsById.get(existing.slot_id);
@@ -48,7 +48,9 @@ export class WorkspaceService {
     }
 
     const assignedSlots = new Set(this.store.listWorkspaces().map((workspace) => workspace.slot_id));
-    const free = this.config.slots.find((slot) => !assignedSlots.has(slot.id));
+    const freeCandidates = this.config.slots.filter((slot) => !assignedSlots.has(slot.id));
+    const free =
+      freeCandidates.find((slot) => slot.id !== preferNotSlotId) ?? freeCandidates[0];
     if (!free) {
       throw new HttpError(
         503,

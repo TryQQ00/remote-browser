@@ -103,7 +103,7 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
           session.revoked_at ||
           new Date(session.expires_at).getTime() <= Date.now() ||
           session.user.disabled === 1 ||
-          session.user.must_change_password === 1
+          (session.user.must_change_password === 1 && session.auth_method === "password")
         ) {
           socket.close(1008, "session_invalid");
           return;

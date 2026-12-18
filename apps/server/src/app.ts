@@ -11,6 +11,7 @@ import helmet from "@fastify/helmet";
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
+import { WS_CLOSE_SESSION_REVOKED } from "@rb/protocol";
 import { AgentClient } from "./agents.js";
 import { createAuthHook, requireAdmin } from "./auth.js";
 import { ConnectionManager } from "./bridges.js";
@@ -26,7 +27,9 @@ import { registerAuthRoutes } from "./routes/auth.js";
 import { registerInternalRoutes } from "./routes/internal.js";
 import { registerWorkspaceRoutes } from "./routes/workspace.js";
 import { registerWsRoutes } from "./routes/ws.js";
+import { registerBotRoutes } from "./routes/bot.js";
 import { Store } from "./store.js";
+import { TelegramService } from "./telegram.js";
 import { TrafficCounter } from "./traffic.js";
 import { WorkspaceService } from "./workspaces.js";
 
@@ -95,6 +98,7 @@ export async function buildApp(
     app.log,
   );
   const activeManager = manager;
+  const telegram = new TelegramService(config, store, workspaces, activeManager);
 
   const authHook = (hookOptions: { csrf?: boolean; allowPasswordChange?: boolean } = {}) =>
     createAuthHook(store, config, touchTracker, hookOptions);
@@ -112,6 +116,7 @@ export async function buildApp(
     errorReporter,
     traffic,
     workspaces,
+    telegram,
     agents,
     files,
     manager: activeManager,
@@ -184,6 +189,7 @@ export async function buildApp(
   registerWorkspaceRoutes(app, ctx);
   registerWsRoutes(app, ctx);
   registerInternalRoutes(app, ctx);
+  registerBotRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
 
   app.addHook("onSend", async (request, reply, payload) => {
@@ -232,7 +238,26 @@ export async function buildApp(
 
   const cleanupTimer = setInterval(() => {
     try {
-      store.deleteExpiredAuthSessions(new Date().toISOString());
+      const now = new Date().toISOString();
+      for (const connection of activeManager.listConnections()) {
+        const session = store.findAuthSessionById(connection.authSessionId);
+        if (
+          !session ||
+          session.revoked_at !== null ||
+          new Date(session.expires_at).getTime() <= Date.now() ||
+          session.user.disabled === 1
+        ) {
+          store.revokeAuthSession(connection.authSessionId);
+          activeManager.terminateAuthSessionConnections(
+            connection.authSessionId,
+            WS_CLOSE_SESSION_REVOKED,
+            "session_expired",
+          );
+        }
+      }
+      store.deleteExpiredAuthSessions(now);
+      store.deleteExpiredMagicLinks(now);
+      store.deleteExpiredTelegramInvites(now);
     } catch {
       errorReporter.report({
         source: "maintenance",
