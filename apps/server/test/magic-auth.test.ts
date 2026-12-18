@@ -28,7 +28,10 @@ function testConfig(root: string): AppConfig {
     telegramBotUsername: "test_bot",
     magicLinkTtlMs: 5 * 60 * 1000,
     telegramInviteTtlMs: 24 * 60 * 60 * 1000,
-    slots: [{ id: "slot-1", wsUrl: "ws://browser-1:7001", httpUrl: "http://browser-1:7001" }],
+    slots: [
+      { id: "slot-1", wsUrl: "ws://browser-1:7001", httpUrl: "http://browser-1:7001" },
+      { id: "slot-2", wsUrl: "ws://browser-2:7001", httpUrl: "http://browser-2:7001" },
+    ],
     appInternalUrl: "http://app:3000",
     startUrl: "https://example.com/",
     maxUploadBytes: 100_000_000,
@@ -316,6 +319,35 @@ describe("Magic Link HTTP flow", () => {
       .listActiveAuthSessions()
       .filter((session) => session.user_id === employeeId);
     assert.equal(sessions.length, 2);
+  });
+
+  test("reassigning a workspace releases its browser and prefers another free slot", async () => {
+    assert.equal(built.ctx.store.getWorkspaceByUserId(employeeId)?.slot_id, "slot-1");
+    const controlCalls: Array<{ slot: string; action: string }> = [];
+    const originalControl = built.ctx.agents.control;
+    built.ctx.agents.control = async (slot, action) => {
+      controlCalls.push({ slot: slot.id, action });
+      return { ok: true };
+    };
+    try {
+      const response = await built.app.inject({
+        method: "POST",
+        url: `/api/admin/users/${employeeId}/reassign-workspace`,
+        headers: { cookie: adminCookie, "x-csrf-token": adminCsrf },
+      });
+      assert.equal(response.statusCode, 200);
+      const body = await json<{ slotId: string; workspaceRecreated: boolean }>(response);
+      assert.equal(body.slotId, "slot-2");
+      assert.equal(body.workspaceRecreated, true);
+      assert.equal(built.ctx.store.getWorkspaceByUserId(employeeId)?.slot_id, "slot-2");
+      assert.deepEqual(controlCalls, [{ slot: "slot-1", action: "release" }]);
+      const sessions = built.ctx.store
+        .listActiveAuthSessions()
+        .filter((session) => session.user_id === employeeId);
+      assert.equal(sessions.length, 0);
+    } finally {
+      built.ctx.agents.control = originalControl;
+    }
   });
 
   test("disabling Telegram login revokes the employee session immediately", async () => {
