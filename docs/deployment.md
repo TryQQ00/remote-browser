@@ -107,6 +107,31 @@ certbot --version
 Версия Certbot должна быть 5.4 или новее. Пакет `python3-certbot-nginx` для IP-режима
 не используется.
 
+### Docker и VPN/раздельные маршруты
+
+Если на VPS есть TUN/VPN-интерфейс с маршрутами `0.0.0.0/1` и `128.0.0.0/1`
+(например, `rdpmres`), Docker может не запуститься с ошибкой
+`all predefined address pools have been fully subnetted`. Проверьте:
+
+```bash
+sudo journalctl -u docker.service --no-pager -n 40
+```
+
+Для такого хоста используйте явные пулы из шаблона
+[`deploy/host/docker-daemon.json`](../deploy/host/docker-daemon.json):
+
+```bash
+sudo install -m 0644 deploy/host/docker-daemon.json /etc/docker/daemon.json
+sudo systemctl reset-failed docker.service docker.socket 2>/dev/null || true
+sudo systemctl restart docker
+docker network ls
+```
+
+Убедитесь, что выбранные пулы не пересекаются с сетями VPS; при необходимости
+замените `10.200.0.0/16`/`10.201.0.0/16`. Этот шаг не нужен, если `docker network ls`
+работает со стандартными пулами. Шаблон входит в `deploy/` и сохраняется в архиве
+конфигурации backup.
+
 ## 4. Файлы проекта и `.env`
 
 Рекомендуемый каталог — `/opt/remote-browser` (от него зависят systemd-юниты для

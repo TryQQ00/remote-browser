@@ -61,5 +61,9 @@ find backups -maxdepth 1 -type f \
   \( -name 'db-*.sqlite.gz' -o -name 'files-*.tar.gz' -o -name 'config-*.tar.gz' \) \
   -mtime "+${keep_days}" -delete
 
-echo "Backup complete: db-${stamp}.sqlite.gz, config-${stamp}.tar.gz and files-${stamp}.tar.gz"
+if [[ -f "backups/files-${stamp}.tar.gz" ]]; then
+  echo "Backup complete: db-${stamp}.sqlite.gz, config-${stamp}.tar.gz and files-${stamp}.tar.gz"
+else
+  echo "Backup complete: db-${stamp}.sqlite.gz and config-${stamp}.tar.gz (files archive skipped: no user/shared files yet)"
+fi
 echo "Backups are root-only in $(pwd)/backups. Copy them offsite in encrypted form."
