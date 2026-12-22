@@ -50,7 +50,8 @@ const browserServices = slotIds
       dockerfile: deploy/docker/browser-agent.Dockerfile
     image: remote-browser-agent:\${IMAGE_TAG:-local}
     restart: unless-stopped
-    init: true
+    # Deliberately no Docker init: the entrypoint must be PID 1 after exec so
+    # no parent process retains the deployment-wide secret env.
     environment:
       NODE_ENV: production
       AGENT_ID: slot-${number}

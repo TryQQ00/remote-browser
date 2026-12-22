@@ -82,7 +82,6 @@ services:
       dockerfile: deploy/docker/browser-agent.Dockerfile
     image: remote-browser-agent:e2e
     restart: unless-stopped
-    init: true
     environment:
       NODE_ENV: production
       AGENT_ID: slot-1

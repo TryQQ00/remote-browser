@@ -60,7 +60,9 @@ npm test
   успешно открывает `about:blank` (`SANDBOX_OK`); прямой Chromium с тем же профилем
   возвращает DOM. Флаги `--no-sandbox`/`--disable-setuid-sandbox` в агенте удалены;
 - в контейнере агента после entrypoint присутствуют только производные
-  `AGENT_SHARED_SECRET`/`INTERNAL_API_SECRET`; master-переменные удалены из окружения;
+  `AGENT_SHARED_SECRET`/`INTERNAL_API_SECRET`; master-переменные удалены из окружения.
+  E2E-runner дополнительно проверяет, что master-переменные отсутствуют и в
+  `/proc/1/environ` (browser-контейнеры не используют Docker `init`);
 - `docker compose -f docker-compose.e2e.yml` поднимает app, один browser-слот,
   egress-proxy и синтетический `page.test` с тестовым Squid-конфигом;
 - `scripts/testing/e2e.mjs` (Playwright) прошёл полный сценарий:

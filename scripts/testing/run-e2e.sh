@@ -33,6 +33,16 @@ for _ in $(seq 1 180); do
 done
 curl -fsS "$health_url" >/dev/null
 
+# The browser entrypoint must leave PID 1 with derived secrets only. A Docker
+# init process would keep the master env in its /proc/1/environ for the same
+# user.
+"${COMPOSE[@]}" exec -T browser-1 sh -c '
+  if tr "\0" "\n" < /proc/1/environ | grep -q "^AGENT_MASTER_"; then
+    echo "browser PID 1 retained master secrets" >&2
+    exit 1
+  fi
+'
+
 printf '%s' "$ADMIN_TEMP_PASSWORD" | "${COMPOSE[@]}" exec -T app \
   node apps/server/dist/cli.js create-admin \
   --username "${E2E_ADMIN_USERNAME:-e2e_admin}" \
