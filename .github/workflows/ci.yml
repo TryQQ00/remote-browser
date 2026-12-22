@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --omit=dev
+      - run: npm audit
+
+  chromium-sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Chromium with the production seccomp profile
+        run: |
+          docker run --rm \
+            --security-opt no-new-privileges:true \
+            --security-opt seccomp="${{ github.workspace }}/deploy/docker/chromium-seccomp.json" \
+            --cap-drop ALL \
+            --user pwuser \
+            --read-only \
+            --tmpfs /tmp:rw,size=256m,mode=1777 \
+            --shm-size=256m \
+            -e HOME=/tmp \
+            -e XDG_CONFIG_HOME=/tmp \
+            -e XDG_CACHE_HOME=/tmp \
+            -w /tmp \
+            mcr.microsoft.com/playwright:v1.66.0-noble \
+            /bin/sh -c '
+              chrome="$(ls -d /ms-playwright/chromium-*/chrome-linux64/chrome | tail -1)"
+              "$chrome" --headless=new --disable-dev-shm-usage --dump-dom about:blank
+            '
