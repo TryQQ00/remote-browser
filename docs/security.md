@@ -344,15 +344,25 @@ VPS не передан.
   проксирование HTTPS и WebSocket через Nginx (включая `/internal` → 404 и заголовки
   HSTS/Permissions-Policy).
 
-Не проверено на реальном VPS (ожидает SSH/IP и Telegram Bot Token):
+Проверено на production VPS (Ubuntu 24.04, 8 GB RAM, 22.12.2026):
 
-- фактический IP-сертификат Let's Encrypt `shortlived`, webroot-выпуск и автообновление
-  через `remote-browser-certbot-renew.timer`;
-- UFW/fail2ban/SSH-hardening на конкретном сервере;
-- реальные измерения CPU/RAM/сети на 4 vCPU/8 GB;
-- внешний вход по публичному IP и борьба с сетевыми ограничениями конкретного VPS;
-- реальный Telegram Bot API, deep-link приглашения, доставка сообщений и поведение
-  @BotFather-токена;
+- фактический IP-сертификат Let's Encrypt `shortlived`, webroot-выпуск, успешный
+  `certbot renew --dry-run` и таймер `remote-browser-certbot-renew.timer`;
+- UFW: активен, разрешены только 22/80/443; fail2ban с jail `sshd` активен;
+- внешний HTTPS-вход по публичному IP, HTTP→HTTPS 301, HSTS/Permissions-Policy,
+  `/internal/status` → 404;
+- вход администратора, запуск workspace, Chromium/egress до `example.com`, отсутствие
+  master-секретов в окружении browser-контейнера, отсутствие zombie-процессов после
+  освобождения workspace;
+- реальный Telegram Bot API (`getMe`) и рабочий long polling (`telegram_polling_started`);
+- создание и проверка локального бэкапа с `.env`, `.secrets` и `deploy/`.
+
+Остаётся проверить/выполнить:
+
+- реальный Telegram deep-link с сотрудником (нужен Telegram User ID/пользователь);
+- нагрузочный тест на 5 одновременно активных Chromium на production-хосте;
+- offsite-копию зашифрованных бэкапов;
+- SSH-hardening (после добавления и проверки ключа);
 - поведение с реальными аккаунтами Claude и соблюдение их условий в конкретной
   организации.
 
