@@ -1356,6 +1356,41 @@ textarea:focus-visible,
   margin-bottom: 10px;
 }
 
+.file-scope-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.preparation-bar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2, #f5f7fa);
+}
+
+.preparation-bar > div:first-child {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.preparation-bar span {
+  color: var(--text-muted, #5b6472);
+  font-size: 0.85rem;
+}
+
+.preparation-bar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
 .drawer-meta {
   color: var(--text-secondary);
   font-size: 12px;

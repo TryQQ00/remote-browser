@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>rb-test-page</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 2rem; }
+      code { background: #eef2f7; padding: 0.15rem 0.35rem; }
+      #state { font-size: 1.2rem; }
+    </style>
+  </head>
+  <body>
+    <h1 id="state">RB test page</h1>
+    <p>URL: <code id="url"></code></p>
+    <p>Result: <code id="result">pending</code></p>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const ms = Math.max(0, NUMBER(params.get("ms"), 0));
+      const label = params.get("label") || "page";
+      const finalTitle = params.get("title") || "rb-test-page";
+      document.getElementById("url").textContent = location.href;
+      document.getElementById("result").textContent = `waiting (${label})`;
+      if (ms > 0) {
+        document.title = "long-compute-running";
+        setTimeout(() => {
+          const started = Date.now();
+          let value = 0.123;
+          while (Date.now() - started < ms) {
+            value = Math.sin(value + 1.7) * 1000;
+          }
+          document.getElementById("result").textContent = `done in ${Date.now() - started} ms (${value.toFixed(2)})`;
+          document.getElementById("state").textContent = "Long computation finished";
+          document.title = finalTitle;
+        }, 50);
+      } else {
+        document.getElementById("result").textContent = `instant (${label})`;
+        document.title = finalTitle;
+      }
+
+      function NUMBER(value, fallback) {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? parsed : fallback;
+      }
+    </script>
+  </body>
+</html>

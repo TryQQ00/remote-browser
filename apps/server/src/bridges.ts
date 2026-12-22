@@ -17,6 +17,7 @@ import type { FileService } from "./files.js";
 import type { TrafficCounter } from "./traffic.js";
 import type { ErrorReporter } from "./errorReporter.js";
 import type { EnsuredWorkspace } from "./workspaces.js";
+import { deriveAgentInternalSecret } from "./agentSecrets.js";
 
 interface Bridge {
   id: string;
@@ -123,7 +124,7 @@ export class ConnectionManager {
           type: "init",
           workspaceId: bridge.workspace.id,
           userId: bridge.userId,
-          workspaceToken: this.tokenForWorkspace(bridge.workspace.id),
+          workspaceToken: this.tokenForWorkspace(bridge.workspace.id, bridge.slot.id),
           wipeProfile,
           startUrl: this.config.startUrl,
         } satisfies AgentCommand),
@@ -153,6 +154,10 @@ export class ConnectionManager {
       const event = parsed.data;
       if (event.type === "ready") {
         bridge.agentReady = true;
+        // The first successful browser start initializes the profile. This
+        // moves a self-service workspace out of "not configured" without
+        // requiring reconfiguration on every later Telegram login.
+        this.store.markWorkspaceReadyIfNotConfigured(bridge.workspace.id);
       }
       if (event.type === "error") {
         this.errors.report({
@@ -315,6 +320,12 @@ export class ConnectionManager {
     this.sendClientJson(bridge, { type: "fileAdded", file });
   }
 
+  notifySharedFileAdded(file: FileInfo): void {
+    for (const bridge of this.bridges.values()) {
+      this.sendClientJson(bridge, { type: "fileAdded", file });
+    }
+  }
+
   listConnections(): ConnectionInfo[] {
     return Array.from(this.bridges.values()).map((bridge) => ({
       id: bridge.id,
@@ -343,6 +354,14 @@ export class ConnectionManager {
     if (bridge) this.closeBridge(bridge, code, reason, true);
   }
 
+  terminateWorkspaceConnections(workspaceId: string, code: number, reason: string): void {
+    for (const bridge of Array.from(this.bridges.values())) {
+      if (bridge.workspace.id === workspaceId) {
+        this.closeBridge(bridge, code, reason, true);
+      }
+    }
+  }
+
   terminateAuthSessionConnections(authSessionId: string, code: number, reason: string): void {
     for (const bridge of Array.from(this.bridges.values())) {
       if (bridge.authSessionId === authSessionId) {
@@ -360,6 +379,10 @@ export class ConnectionManager {
 
   hasConnections(userId: string): boolean {
     return this.bridges.has(userId);
+  }
+
+  hasWorkspaceConnections(workspaceId: string): boolean {
+    return Array.from(this.bridges.values()).some((bridge) => bridge.workspace.id === workspaceId);
   }
 
   private closeBridge(bridge: Bridge, clientCode: number, reason: string, remove: boolean): void {
@@ -419,10 +442,10 @@ export class ConnectionManager {
     }
   }
 
-  private tokenForWorkspace(workspaceId: string): string {
+  private tokenForWorkspace(workspaceId: string, slotId: string): string {
     // WorkspaceService derives the same capability token from this server-side
     // secret, so it never needs to be stored in the database.
-    return createHmac("sha256", this.config.internalApiSecret)
+    return createHmac("sha256", deriveAgentInternalSecret(this.config.internalApiSecret, slotId))
       .update(`workspace:${workspaceId}`)
       .digest("base64url");
   }

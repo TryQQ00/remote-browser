@@ -71,7 +71,7 @@ if [[ -n "$files_archive" ]]; then
   echo "Restoring user files from backups/${files_archive}..."
   docker compose run --rm --no-deps -T --entrypoint sh app -c '
     set -eu
-    rm -rf /app/data/files
+    rm -rf /app/data/files /app/data/shared-files
     tar --no-same-owner -C /app/data -xzf -
   ' < "backups/${files_archive}"
 else

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
+  WS_CLOSE_PREPARATION_ENDED,
   WS_CLOSE_SESSION_REVOKED,
   WS_CLOSE_TERMINATED,
 } from "@rb/protocol";
@@ -49,6 +50,10 @@ const updateUserBodySchema = z.object({
   telegramLoginEnabled: z.boolean().optional(),
 });
 
+const workspaceStatusBodySchema = z.object({
+  status: z.enum(["ready", "reauth_required"]),
+});
+
 async function releaseAgentWorkspace(
   ctx: AppContext,
   workspaceId: string,
@@ -88,7 +93,15 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
     "/api/admin/users",
     { preHandler: ctx.adminHook() },
     async () => {
-      const workspaceByUser = new Map(store.listWorkspaces().map((workspace) => [workspace.user_id, workspace]));
+      const workspaceByUser = new Map(
+        store.listWorkspaces("employee").map((workspace) => [workspace.user_id, workspace]),
+      );
+      const preparationByUser = new Map(
+        store
+          .listWorkspaces("preparation")
+          .filter((workspace) => workspace.prepared_for_user_id)
+          .map((workspace) => [workspace.prepared_for_user_id!, workspace]),
+      );
       const pendingInvites = new Map(
         store.listActiveTelegramInvites().map((invite) => [invite.user_id, invite.expires_at]),
       );
@@ -99,12 +112,22 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       return {
         users: store.listUsers().map((user) => {
           const workspace = workspaceByUser.get(user.id);
+          const preparation = preparationByUser.get(user.id);
           return {
             ...toPublicUser(user),
             workspace: workspace
               ? {
                   slotId: workspace.slot_id,
                   lastUsedAt: workspace.last_used_at,
+                  lifecycleStatus: workspace.lifecycle_status,
+                }
+              : null,
+            preparation: preparation
+              ? {
+                  slotId: preparation.slot_id,
+                  lifecycleStatus: "preparing" as const,
+                  preparedById: preparation.user_id,
+                  preparedAt: preparation.created_at,
                 }
               : null,
             connected: manager.hasConnections(user.id),
@@ -282,6 +305,26 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
             store.deleteWorkspaceById(workspace.id);
           }
         }
+        const preparation = store.getPreparationForTarget(target.id);
+        if (preparation) {
+          manager.terminateWorkspaceConnections(
+            preparation.id,
+            WS_CLOSE_SESSION_REVOKED,
+            "user_disabled",
+          );
+          const preparationSlot = workspaces.getSlot(preparation.slot_id);
+          if (preparationSlot) {
+            await releaseAgentWorkspace(
+              ctx,
+              preparation.id,
+              preparationSlot,
+              { userId: actor.user.id, username: actor.user.username },
+              true,
+            );
+          } else {
+            store.deleteWorkspaceById(preparation.id);
+          }
+        }
       }
       store.audit({
         actorUserId: actor.user.id,
@@ -359,6 +402,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       const target = store.findUserById(params.data.id);
       if (!target) throw new HttpError(404, "user_not_found", "Пользователь не найден");
       store.revokeAllUserSessions(target.id);
+      store.revokeMagicLinksForUser(target.id);
       manager.terminateUserConnections(target.id, WS_CLOSE_SESSION_REVOKED, "session_revoked");
       store.audit({
         actorUserId: actor.user.id,
@@ -568,6 +612,183 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
   );
 
   app.post(
+    "/api/admin/users/:id/prepare-workspace",
+    { preHandler: ctx.adminHook({ csrf: true }) },
+    async (request, reply) => {
+      const actor = request.auth;
+      if (!actor) throw new HttpError(401, "unauthorized", "Требуется вход");
+      const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+      if (!params.success) throw new HttpError(404, "user_not_found", "Пользователь не найден");
+      const prepared = await workspaces.runExclusive("workspace-admin", async () => {
+        const result = workspaces.prepareForUser(actor.user.id, params.data.id);
+        if (result.created) {
+          store.audit({
+            actorUserId: actor.user.id,
+            actorUsername: actor.user.username,
+            action: "workspace_preparation_started",
+            targetUserId: params.data.id,
+            ip: getClientIp(request),
+            details: { slotId: result.slot.id },
+          });
+        }
+        return result;
+      });
+      reply.code(200).send({
+        ok: true,
+        slotId: prepared.slot.id,
+        prepareUrl: `/admin/prepare/${encodeURIComponent(prepared.slot.id)}`,
+        created: prepared.created,
+      });
+    },
+  );
+
+  app.get(
+    "/api/admin/slots/:slotId/preparation",
+    { preHandler: ctx.adminHook() },
+    async (request) => {
+      const params = z.object({ slotId: z.string().min(1).max(64) }).safeParse(request.params);
+      if (!params.success) throw new HttpError(404, "preparation_not_found", "Подготовка не найдена");
+      const workspace = store.getWorkspaceBySlot(params.data.slotId);
+      if (!workspace || workspace.kind !== "preparation") {
+        throw new HttpError(404, "preparation_not_found", "Подготовка не найдена");
+      }
+      const target = workspace.prepared_for_user_id
+        ? store.findUserById(workspace.prepared_for_user_id)
+        : undefined;
+      return {
+        slotId: workspace.slot_id,
+        lifecycleStatus: "preparing" as const,
+        preparedById: workspace.user_id,
+        preparedAt: workspace.created_at,
+        target: target
+          ? {
+              id: target.id,
+              username: target.username,
+              displayName: target.display_name,
+            }
+          : null,
+      };
+    },
+  );
+
+  app.post(
+    "/api/admin/slots/:slotId/preparation/finish",
+    { preHandler: ctx.adminHook({ csrf: true }) },
+    async (request, reply) => {
+      const actor = request.auth;
+      if (!actor) throw new HttpError(401, "unauthorized", "Требуется вход");
+      const params = z.object({ slotId: z.string().min(1).max(64) }).safeParse(request.params);
+      if (!params.success) throw new HttpError(404, "preparation_not_found", "Подготовка не найдена");
+      const completed = await workspaces.runExclusive("workspace-admin", async () => {
+        const result = workspaces.completePreparation(params.data.slotId, actor.user.id);
+        manager.terminateWorkspaceConnections(
+          result.workspace.id,
+          WS_CLOSE_PREPARATION_ENDED,
+          "preparation_completed",
+        );
+        const target = store.findUserById(result.targetUserId);
+        store.audit({
+          actorUserId: actor.user.id,
+          actorUsername: actor.user.username,
+          action: "workspace_preparation_completed",
+          targetUserId: result.targetUserId,
+          targetUsername: target?.username,
+          ip: getClientIp(request),
+          details: { slotId: result.slot.id },
+        });
+        return result;
+      });
+      reply.code(200).send({
+        ok: true,
+        slotId: completed.slot.id,
+        userId: completed.targetUserId,
+        lifecycleStatus: "ready",
+      });
+    },
+  );
+
+  app.delete(
+    "/api/admin/slots/:slotId/preparation",
+    { preHandler: ctx.adminHook({ csrf: true }) },
+    async (request, reply) => {
+      const actor = request.auth;
+      if (!actor) throw new HttpError(401, "unauthorized", "Требуется вход");
+      const params = z.object({ slotId: z.string().min(1).max(64) }).safeParse(request.params);
+      if (!params.success) throw new HttpError(404, "preparation_not_found", "Подготовка не найдена");
+      await workspaces.runExclusive("workspace-admin", async () => {
+        const workspace = store.getWorkspaceBySlot(params.data.slotId);
+        if (!workspace || workspace.kind !== "preparation") {
+          throw new HttpError(404, "preparation_not_found", "Подготовка не найдена");
+        }
+        manager.terminateWorkspaceConnections(
+          workspace.id,
+          WS_CLOSE_PREPARATION_ENDED,
+          "preparation_cancelled",
+        );
+        const slot = workspaces.getSlot(workspace.slot_id);
+        if (slot) {
+          await releaseAgentWorkspace(
+            ctx,
+            workspace.id,
+            slot,
+            { userId: actor.user.id, username: actor.user.username },
+            false,
+          );
+        } else {
+          store.deleteWorkspaceById(workspace.id);
+        }
+        store.audit({
+          actorUserId: actor.user.id,
+          actorUsername: actor.user.username,
+          action: "workspace_preparation_cancelled",
+          targetUserId: workspace.prepared_for_user_id ?? undefined,
+          ip: getClientIp(request),
+          details: { slotId: workspace.slot_id },
+        });
+      });
+      reply.code(204).send();
+    },
+  );
+
+  app.patch(
+    "/api/admin/users/:id/workspace-status",
+    { preHandler: ctx.adminHook({ csrf: true }) },
+    async (request, reply) => {
+      const actor = request.auth;
+      if (!actor) throw new HttpError(401, "unauthorized", "Требуется вход");
+      const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
+      const body = workspaceStatusBodySchema.safeParse(request.body);
+      if (!params.success || !body.success) {
+        throw new HttpError(400, "invalid_request", "Некорректный статус рабочего места");
+      }
+      const updated = await workspaces.runExclusive("workspace-admin", async () => {
+        const target = store.findUserById(params.data.id);
+        if (!target) throw new HttpError(404, "user_not_found", "Пользователь не найден");
+        const workspace = store.getWorkspaceByUserId(target.id);
+        if (!workspace) {
+          throw new HttpError(404, "workspace_not_found", "Рабочее место не назначено");
+        }
+        if (manager.hasWorkspaceConnections(workspace.id)) {
+          throw new HttpError(409, "workspace_occupied", "Рабочее место сейчас используется");
+        }
+        const result = store.setWorkspaceLifecycleStatus(workspace.id, body.data.status);
+        if (!result) throw new HttpError(404, "workspace_not_found", "Рабочее место не найдено");
+        store.audit({
+          actorUserId: actor.user.id,
+          actorUsername: actor.user.username,
+          action: "workspace_status_updated",
+          targetUserId: target.id,
+          targetUsername: target.username,
+          ip: getClientIp(request),
+          details: { slotId: workspace.slot_id, status: body.data.status },
+        });
+        return result;
+      });
+      reply.code(200).send({ lifecycleStatus: updated.lifecycle_status });
+    },
+  );
+
+  app.post(
     "/api/admin/users/:id/reassign-workspace",
     { preHandler: ctx.adminHook({ csrf: true }) },
     async (request, reply) => {
@@ -583,37 +804,40 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       if (target.disabled === 1) {
         throw new HttpError(409, "user_disabled", "Сначала включите пользователя");
       }
-      const previous = store.getWorkspaceByUserId(target.id);
-      if (previous) {
-        const previousSlot = workspaces.getSlot(previous.slot_id);
-        if (previousSlot) {
-          await releaseAgentWorkspace(
-            ctx,
-            previous.id,
-            previousSlot,
-            { userId: actor.user.id, username: actor.user.username },
-            false,
-          );
-        } else {
-          store.deleteWorkspaceById(previous.id);
+      const result = await workspaces.runExclusive("workspace-admin", async () => {
+        const previous = store.getWorkspaceByUserId(target.id);
+        if (previous) {
+          const previousSlot = workspaces.getSlot(previous.slot_id);
+          if (previousSlot) {
+            await releaseAgentWorkspace(
+              ctx,
+              previous.id,
+              previousSlot,
+              { userId: actor.user.id, username: actor.user.username },
+              false,
+            );
+          } else {
+            store.deleteWorkspaceById(previous.id);
+          }
+          revokeTelegramTokens(target.id);
+          revokeSessionsAndConnections(target.id, WS_CLOSE_TERMINATED, "workspace_reassigned");
         }
-        revokeTelegramTokens(target.id);
-        revokeSessionsAndConnections(target.id, WS_CLOSE_TERMINATED, "workspace_reassigned");
-      }
-      const ensured = workspaces.ensureForUser(target.id, previous?.slot_id);
-      store.audit({
-        actorUserId: actor.user.id,
-        actorUsername: actor.user.username,
-        action: "workspace_reassigned",
-        targetUserId: target.id,
-        targetUsername: target.username,
-        ip: getClientIp(request),
-        details: { previousSlotId: previous?.slot_id ?? null, slotId: ensured.slot.id },
+        const ensured = workspaces.ensureForUser(target.id, previous?.slot_id);
+        store.audit({
+          actorUserId: actor.user.id,
+          actorUsername: actor.user.username,
+          action: "workspace_reassigned",
+          targetUserId: target.id,
+          targetUsername: target.username,
+          ip: getClientIp(request),
+          details: { previousSlotId: previous?.slot_id ?? null, slotId: ensured.slot.id },
+        });
+        return { previous, ensured };
       });
       reply.code(200).send({
         ok: true,
-        slotId: ensured.slot.id,
-        workspaceRecreated: previous !== undefined,
+        slotId: result.ensured.slot.id,
+        workspaceRecreated: result.previous !== undefined,
       });
     },
   );
@@ -662,12 +886,28 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
     "/api/admin/status",
     { preHandler: ctx.adminHook() },
     async () => {
-      const workspaceBySlot = new Map(store.listWorkspaces().map((workspace) => [workspace.slot_id, workspace]));
+      const workspaceBySlot = new Map(
+        store.listWorkspaces().map((workspace) => [workspace.slot_id, workspace]),
+      );
       const statuses = await Promise.all(config.slots.map((slot) => agents.status(slot)));
       const slots = config.slots.map((slot, index) => {
         const status = statuses[index]!;
         const workspace = workspaceBySlot.get(slot.id);
         const owner = workspace ? store.findUserById(workspace.user_id) : undefined;
+        const preparedFor =
+          workspace?.kind === "preparation" && workspace.prepared_for_user_id
+            ? store.findUserById(workspace.prepared_for_user_id)
+            : undefined;
+        const workspaceStatus: "not_configured" | "ready" | "occupied" | "requires_reauth" =
+          !workspace
+            ? "not_configured"
+            : workspace.kind === "preparation"
+              ? "not_configured"
+              : manager.hasWorkspaceConnections(workspace.id)
+                ? "occupied"
+                : workspace.lifecycle_status === "reauth_required"
+                  ? "requires_reauth"
+                  : "ready";
         return {
           id: slot.id,
           assignment: workspace && owner
@@ -677,8 +917,18 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
                 displayName: owner.display_name,
                 workspaceId: workspace.id,
                 lastUsedAt: workspace.last_used_at,
+                kind: workspace.kind,
+                lifecycleStatus: workspace.lifecycle_status,
+                preparedFor: preparedFor
+                  ? {
+                      id: preparedFor.id,
+                      username: preparedFor.username,
+                      displayName: preparedFor.display_name,
+                    }
+                  : null,
               }
             : null,
+          workspaceStatus,
           ...status,
         };
       });

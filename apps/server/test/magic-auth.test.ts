@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { after, before, describe, test } from "node:test";
 import { buildApp, type BuiltApp } from "../src/app.js";
 import type { AppConfig } from "../src/config.js";
 import { hashPassword } from "../src/passwords.js";
+import { deriveAgentInternalSecret } from "../src/agentSecrets.js";
 
 const ORIGIN = "https://example.test";
 const BOT_SECRET = "b".repeat(32);
@@ -36,7 +38,9 @@ function testConfig(root: string): AppConfig {
     startUrl: "https://example.com/",
     maxUploadBytes: 100_000_000,
     userQuotaBytes: 500_000_000,
+    sharedQuotaBytes: 1_000_000_000,
     fileRetentionDays: 7,
+    sharedFileRetentionDays: 365,
     loginWindowMs: 10 * 60 * 1000,
     loginMaxFailures: 5,
     loginLockMs: 15 * 60 * 1000,
@@ -266,6 +270,49 @@ describe("Magic Link HTTP flow", () => {
     assert.equal(sessions[0]?.auth_method, "telegram");
   });
 
+  test("the agent file API requires this slot's derived internal secret", async () => {
+    const workspace = built.ctx.store.getWorkspaceByUserId(employeeId);
+    assert.ok(workspace);
+    const record = await built.ctx.files.save({
+      userId: employeeId,
+      originalName: "note.txt",
+      mime: "text/plain",
+      kind: "upload",
+      stream: Readable.from("hello"),
+    });
+    const workspaceToken = built.ctx.workspaces.tokenFor(workspace.id);
+    const correctSecret = deriveAgentInternalSecret("c".repeat(32), workspace.slot_id);
+    const headers = {
+      "x-internal-secret": correctSecret,
+      "x-workspace-id": workspace.id,
+      "x-workspace-token": workspaceToken,
+    };
+    const ok = await built.app.inject({
+      method: "GET",
+      url: `/internal/files/${record.id}/content`,
+      headers,
+    });
+    assert.equal(ok.statusCode, 200);
+    assert.equal(ok.body, "hello");
+
+    const wrongSlot = await built.app.inject({
+      method: "GET",
+      url: `/internal/files/${record.id}/content`,
+      headers: {
+        ...headers,
+        "x-internal-secret": deriveAgentInternalSecret("c".repeat(32), "slot-2"),
+      },
+    });
+    assert.equal(wrongSlot.statusCode, 401);
+
+    const wrongToken = await built.app.inject({
+      method: "GET",
+      url: `/internal/files/${record.id}/content`,
+      headers: { ...headers, "x-workspace-token": "wrong-workspace-token" },
+    });
+    assert.equal(wrongToken.statusCode, 403);
+  });
+
   test("concurrent redemption of the same link creates only one session", async () => {
     const linkResponse = await built.app.inject({
       method: "POST",
@@ -348,6 +395,45 @@ describe("Magic Link HTTP flow", () => {
     } finally {
       built.ctx.agents.control = originalControl;
     }
+  });
+
+  test("admin session termination also revokes unused Magic Links", async () => {
+    const issueLink = async (): Promise<string> => {
+      const response = await built.app.inject({
+        method: "POST",
+        url: "/internal/bot/login-link",
+        headers: { "x-bot-secret": BOT_SECRET },
+        payload: { telegramId: "777000111" },
+      });
+      assert.equal(response.statusCode, 200);
+      return tokenFromMagicUrl((await json<{ url: string }>(response)).url);
+    };
+    const firstToken = await issueLink();
+    const firstUse = await built.app.inject({
+      method: "POST",
+      url: "/api/auth/magic-link/consume",
+      headers: { origin: ORIGIN },
+      payload: { token: firstToken },
+    });
+    assert.equal(firstUse.statusCode, 200);
+    const pendingToken = await issueLink();
+    const terminate = await built.app.inject({
+      method: "POST",
+      url: `/api/admin/users/${employeeId}/terminate`,
+      headers: { cookie: adminCookie, "x-csrf-token": adminCsrf },
+    });
+    assert.equal(terminate.statusCode, 204);
+    const sessions = built.ctx.store
+      .listActiveAuthSessions()
+      .filter((session) => session.user_id === employeeId);
+    assert.equal(sessions.length, 0);
+    const pendingUse = await built.app.inject({
+      method: "POST",
+      url: "/api/auth/magic-link/consume",
+      headers: { origin: ORIGIN },
+      payload: { token: pendingToken },
+    });
+    assert.equal(pendingUse.statusCode, 400);
   });
 
   test("disabling Telegram login revokes the employee session immediately", async () => {

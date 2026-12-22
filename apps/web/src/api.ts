@@ -114,7 +114,17 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 }
 
 export interface AdminUser extends User {
-  workspace: { slotId: string; lastUsedAt: string } | null;
+  workspace: {
+    slotId: string;
+    lastUsedAt: string;
+    lifecycleStatus: "not_configured" | "ready" | "reauth_required";
+  } | null;
+  preparation: {
+    slotId: string;
+    lifecycleStatus: "preparing";
+    preparedById: string;
+    preparedAt: string;
+  } | null;
   connected: boolean;
   activeSessions: number;
   telegram: {
@@ -159,7 +169,15 @@ export interface AgentSlotStatus {
     displayName: string;
     workspaceId: string;
     lastUsedAt: string;
+    kind: "employee" | "preparation";
+    lifecycleStatus: "not_configured" | "ready" | "reauth_required";
+    preparedFor: {
+      id: string;
+      username: string;
+      displayName: string;
+    } | null;
   } | null;
+  workspaceStatus: "not_configured" | "ready" | "occupied" | "requires_reauth";
   reachable: boolean;
   running: boolean;
   browserPid: number | null;

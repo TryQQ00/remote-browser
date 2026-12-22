@@ -86,7 +86,11 @@ export async function buildApp(
   const touchTracker = new InMemorySessionTouchTracker();
   let manager: ConnectionManager | undefined;
   const files = new FileService(store, config, (userId, file) => {
-    manager?.notifyFileAdded(userId, file);
+    if (file.scope === "shared") {
+      manager?.notifySharedFileAdded(file);
+    } else {
+      manager?.notifyFileAdded(userId, file);
+    }
   });
   manager = new ConnectionManager(
     config,

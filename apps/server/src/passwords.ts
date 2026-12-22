@@ -172,6 +172,8 @@ export interface WsTicket {
   userId: string;
   authSessionId: string;
   expiresAt: number;
+  workspaceId?: string;
+  preparation?: boolean;
 }
 
 export class TicketStore {
@@ -183,14 +185,23 @@ export class TicketStore {
     private readonly maxTickets = 5_000,
   ) {}
 
-  create(userId: string, authSessionId: string): { ticket: string; expiresInMs: number } {
+  create(
+    userId: string,
+    authSessionId: string,
+    options: { workspaceId?: string; preparation?: boolean } = {},
+  ): { ticket: string; expiresInMs: number } {
     this.sweep();
     if (this.tickets.size >= this.maxTickets) {
       const oldest = this.tickets.keys().next();
       if (!oldest.done) this.tickets.delete(oldest.value);
     }
     const ticket = generateOpaqueToken(32);
-    this.tickets.set(ticket, { userId, authSessionId, expiresAt: Date.now() + this.ttlMs });
+    this.tickets.set(ticket, {
+      userId,
+      authSessionId,
+      expiresAt: Date.now() + this.ttlMs,
+      ...options,
+    });
     return { ticket, expiresInMs: this.ttlMs };
   }
 

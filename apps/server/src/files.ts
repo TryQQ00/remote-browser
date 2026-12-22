@@ -8,7 +8,7 @@ import { Transform } from "node:stream";
 import type { FileInfo, FileKind } from "@rb/protocol";
 import type { AppConfig } from "./config.js";
 import { HttpError } from "./errors.js";
-import type { FileRecord, Store } from "./store.js";
+import type { FileRecord, SharedFileRecord, Store } from "./store.js";
 
 export function sanitizeFileName(input: string): string {
   let name = input.normalize("NFC").replace(/[\u0000-\u001f\u007f]/g, "");
@@ -29,12 +29,17 @@ function sanitizeMime(mime: string | undefined | null): string {
   return mime.slice(0, 127);
 }
 
-export function toFileInfo(file: FileRecord): FileInfo {
+export function toFileInfo(
+  file: Pick<FileRecord, "id" | "name" | "size" | "kind" | "scope" | "created_at" | "expires_at">,
+  owner?: { id: string; displayName: string },
+): FileInfo {
   return {
     id: file.id,
     name: file.name,
     size: Number(file.size),
     kind: file.kind,
+    scope: file.scope,
+    ...(owner ? { ownerId: owner.id, ownerDisplayName: owner.displayName } : {}),
     createdAt: file.created_at,
     expiresAt: file.expires_at,
   };
@@ -59,7 +64,14 @@ export class FileService {
     return path.join(this.config.dataDir, "files", userId);
   }
 
-  filePath(record: Pick<FileRecord, "id" | "user_id">): string {
+  sharedDirectory(): string {
+    return path.join(this.config.dataDir, "shared-files");
+  }
+
+  filePath(record: Pick<FileRecord, "id" | "user_id" | "scope">): string {
+    if (record.scope === "shared") {
+      return path.join(this.sharedDirectory(), record.id);
+    }
     return path.join(this.userDirectory(record.user_id), record.id);
   }
 
@@ -68,10 +80,12 @@ export class FileService {
     originalName: string;
     mime?: string | null;
     kind: FileKind;
+    scope?: "private" | "shared";
     stream: Readable;
   }): Promise<FileRecord> {
     const id = randomUUID();
-    const directory = this.userDirectory(input.userId);
+    const scope = input.scope ?? "private";
+    const directory = scope === "shared" ? this.sharedDirectory() : this.userDirectory(input.userId);
     await fsp.mkdir(directory, { recursive: true, mode: 0o700 });
     const finalPath = path.join(directory, id);
     const temporaryPath = path.join(directory, `.tmp-${id}`);
@@ -89,13 +103,26 @@ export class FileService {
 
     try {
       await pipeline(input.stream, limiter, fs.createWriteStream(temporaryPath, { mode: 0o600 }));
-      const used = this.store.sumFileBytesForUser(input.userId);
-      if (used + size > this.config.userQuotaBytes) {
-        throw new HttpError(413, "quota_exceeded", "Превышена квота файлов пользователя");
+      const used =
+        scope === "shared"
+          ? this.store.sumSharedFileBytes()
+          : this.store.sumFileBytesForUser(input.userId);
+      const limit =
+        scope === "shared" ? this.config.sharedQuotaBytes : this.config.userQuotaBytes;
+      if (used + size > limit) {
+        throw new HttpError(
+          413,
+          "quota_exceeded",
+          scope === "shared"
+            ? "Превышена общая квота файлов"
+            : "Превышена квота файлов пользователя",
+        );
       }
       await fsp.rename(temporaryPath, finalPath);
       const createdAt = new Date();
-      const expiresAt = new Date(createdAt.getTime() + this.config.fileRetentionDays * 86_400_000);
+      const retentionDays =
+        scope === "shared" ? this.config.sharedFileRetentionDays : this.config.fileRetentionDays;
+      const expiresAt = new Date(createdAt.getTime() + retentionDays * 86_400_000);
       const record: FileRecord = {
         id,
         user_id: input.userId,
@@ -103,6 +130,7 @@ export class FileService {
         size,
         mime: sanitizeMime(input.mime),
         kind: input.kind,
+        scope,
         created_at: createdAt.toISOString(),
         expires_at: expiresAt.toISOString(),
         last_accessed_at: null,
@@ -115,6 +143,7 @@ export class FileService {
           size: record.size,
           mime: record.mime,
           kind: record.kind,
+          scope: record.scope,
           createdAt: record.created_at,
           expiresAt: record.expires_at,
         });
@@ -146,6 +175,31 @@ export class FileService {
 
   async deleteOwnedFile(fileId: string, userId: string): Promise<void> {
     const record = this.getOwnedFile(fileId, userId);
+    this.store.deleteFile(record.id);
+    await fsp.rm(this.filePath(record), { force: true });
+  }
+
+  getSharedFile(fileId: string): SharedFileRecord {
+    const record = this.store.getSharedFile(fileId);
+    if (!record) {
+      throw new HttpError(404, "file_not_found", "Файл не найден");
+    }
+    if (new Date(record.expires_at).getTime() <= Date.now()) {
+      this.store.deleteFile(record.id);
+      void fsp.rm(this.filePath(record), { force: true });
+      throw new HttpError(404, "file_expired", "Срок хранения файла истёк");
+    }
+    return record;
+  }
+
+  async deleteSharedFile(
+    fileId: string,
+    actor: { id: string; role: "admin" | "employee" },
+  ): Promise<void> {
+    const record = this.getSharedFile(fileId);
+    if (record.user_id !== actor.id && actor.role !== "admin") {
+      throw new HttpError(403, "file_forbidden", "Недостаточно прав для удаления общего файла");
+    }
     this.store.deleteFile(record.id);
     await fsp.rm(this.filePath(record), { force: true });
   }
@@ -192,6 +246,24 @@ export class FileService {
           // Ignore files that vanished concurrently.
         }
       }
+    }
+    try {
+      const sharedFiles = await fsp.readdir(this.sharedDirectory(), { withFileTypes: true });
+      for (const file of sharedFiles) {
+        if (!file.isFile() || !file.name.startsWith(".tmp-")) continue;
+        const target = path.join(this.sharedDirectory(), file.name);
+        try {
+          const info = await fsp.stat(target);
+          if (info.mtimeMs < cutoff) {
+            await fsp.rm(target, { force: true });
+            removed += 1;
+          }
+        } catch {
+          // Ignore files that vanished concurrently.
+        }
+      }
+    } catch {
+      // The shared directory is created lazily.
     }
     return removed;
   }

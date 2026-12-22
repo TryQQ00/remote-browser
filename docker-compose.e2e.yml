@@ -1,0 +1,188 @@
+# Test-only stack for scripts/testing/e2e.mjs. It intentionally uses a single
+# slot, plain HTTP on localhost:3100 and a synthetic page.test site. The
+# synthetic site is reachable only through scripts/testing/squid-e2e.conf.
+name: remote-browser-e2e
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "2"
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: deploy/docker/app.Dockerfile
+    image: remote-browser-app:e2e
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      APP_PORT: "3000"
+      APP_HOST: 0.0.0.0
+      DATA_DIR: /app/data
+      WEB_DIST_DIR: /app/web
+      PUBLIC_ORIGIN: http://localhost:3100
+      COOKIE_SECURE: "false"
+      SESSION_TTL_HOURS: "168"
+      AGENT_SHARED_SECRET: "e2e-agent-shared-secret-0123456789abcdef"
+      INTERNAL_API_SECRET: "e2e-internal-api-secret-0123456789abcdef"
+      BOT_INTERNAL_SECRET: "e2e-bot-internal-secret-0123456789abcdef"
+      TELEGRAM_BOT_USERNAME: ""
+      MAGIC_LINK_TTL_MINUTES: "5"
+      TELEGRAM_INVITE_TTL_MINUTES: "1440"
+      BROWSER_SLOTS: "slot-1=ws://browser-1:7001"
+      APP_INTERNAL_URL: http://app:3000
+      START_URL: "http://page.test/?ms=0&title=start"
+      MAX_UPLOAD_BYTES: "104857600"
+      USER_QUOTA_BYTES: "524288000"
+      SHARED_QUOTA_BYTES: "10485760"
+      FILE_RETENTION_DAYS: "7"
+      SHARED_FILE_RETENTION_DAYS: "365"
+      LOGIN_WINDOW_MINUTES: "10"
+      LOGIN_MAX_FAILURES: "50"
+      LOGIN_LOCK_MINUTES: "15"
+      IP_MAX_FAILURES: "200"
+      LOG_LEVEL: info
+      TRUST_PROXY: "false"
+    ports:
+      - "127.0.0.1:3100:3000"
+    volumes:
+      - e2e-data:/app/data
+    networks:
+      - edge
+      - ctl-1
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    mem_limit: 512m
+    cpus: 0.75
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
+  browser-1:
+    build:
+      context: .
+      dockerfile: deploy/docker/browser-agent.Dockerfile
+    image: remote-browser-agent:e2e
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      AGENT_ID: slot-1
+      AGENT_HOST: 0.0.0.0
+      AGENT_PORT: "7001"
+      AGENT_MASTER_SHARED_SECRET: "e2e-agent-shared-secret-0123456789abcdef"
+      AGENT_MASTER_INTERNAL_SECRET: "e2e-internal-api-secret-0123456789abcdef"
+      APP_INTERNAL_URL: http://app:3000
+      PROFILE_DIR: /profile
+      EGRESS_PROXY: http://egress-proxy:3128
+      # A deliberately short unload timer proves that a connected client and
+      # a long-running page computation are never mistaken for inactivity.
+      IDLE_UNLOAD_MINUTES: "0.1"
+      MAX_FILE_BYTES: "104857600"
+      LOG_LEVEL: info
+      BROWSER_LOCALE: ""
+      BROWSER_TIMEZONE: ""
+    volumes:
+      - e2e-profile:/profile
+    networks:
+      - ctl-1
+      - egress-1
+    depends_on:
+      egress-proxy:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:7001/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /run:size=16m,mode=755
+    shm_size: 256m
+    pids_limit: 400
+    mem_limit: 1g
+    cpus: 0.75
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./deploy/docker/chromium-seccomp.json
+    logging: *default-logging
+
+  egress-proxy:
+    build:
+      context: .
+      dockerfile: deploy/docker/egress-proxy.Dockerfile
+    image: remote-browser-egress:e2e
+    restart: unless-stopped
+    init: true
+    volumes:
+      - ./scripts/testing/squid-e2e.conf:/etc/squid/squid.conf:ro
+    networks:
+      - public
+      - egress-1
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    mem_limit: 512m
+    cpus: 0.25
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 3128"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+    logging: *default-logging
+
+  page:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    volumes:
+      - ./scripts/testing/test-site:/usr/share/nginx/html:ro
+    networks:
+      public:
+        aliases:
+          - page.test
+    logging: *default-logging
+
+networks:
+  edge: {}
+  public: {}
+  ctl-1:
+    internal: true
+  egress-1:
+    internal: true
+
+volumes:
+  e2e-data: {}
+  e2e-profile: {}

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { FileInfo } from "@rb/protocol";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
@@ -9,9 +9,13 @@ interface FilesDrawerProps {
   onClose: () => void;
   files: FileInfo[];
   quota: { usedBytes: number; limitBytes: number; retentionDays: number } | null;
+  sharedFiles: FileInfo[];
+  sharedQuota: { usedBytes: number; limitBytes: number; retentionDays: number } | null;
+  currentUserId: string | null;
+  isAdmin: boolean;
   loading: boolean;
   uploading: boolean;
-  onUpload: (file: File) => void;
+  onUpload: (file: File, scope: "private" | "shared") => void;
   onDelete: (file: FileInfo) => void;
 }
 
@@ -20,15 +24,42 @@ export function FilesDrawer({
   onClose,
   files,
   quota,
+  sharedFiles,
+  sharedQuota,
+  currentUserId,
+  isAdmin,
   loading,
   uploading,
   onUpload,
   onDelete,
 }: FilesDrawerProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const [scope, setScope] = useState<"private" | "shared">("private");
+  const visibleFiles = scope === "shared" ? sharedFiles : files;
+  const visibleQuota = scope === "shared" ? sharedQuota : quota;
 
   return (
     <Modal open={open} title="Файлы" onClose={onClose} variant="drawer">
+      <div className="file-scope-tabs" role="tablist" aria-label="Папка файлов">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={scope === "private"}
+          className={`button small ${scope === "private" ? "primary" : "secondary"}`}
+          onClick={() => setScope("private")}
+        >
+          Мои файлы
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={scope === "shared"}
+          className={`button small ${scope === "shared" ? "primary" : "secondary"}`}
+          onClick={() => setScope("shared")}
+        >
+          Общая папка
+        </button>
+      </div>
       <div className="drawer-toolbar">
         <button
           type="button"
@@ -37,7 +68,7 @@ export function FilesDrawer({
           disabled={uploading}
         >
           <Icon name="upload" size={16} />
-          {uploading ? "Загрузка…" : "Загрузить файл"}
+          {uploading ? "Загрузка…" : scope === "shared" ? "Загрузить в общую папку" : "Загрузить файл"}
         </button>
         <input
           ref={inputRef}
@@ -46,37 +77,45 @@ export function FilesDrawer({
           onChange={(event) => {
             const file = event.target.files?.[0];
             event.target.value = "";
-            if (file) onUpload(file);
+            if (file) onUpload(file, scope);
           }}
         />
-        {quota ? (
+        {visibleQuota ? (
           <span className="drawer-meta">
-            {formatBytes(quota.usedBytes)} из {formatBytes(quota.limitBytes)}
+            {formatBytes(visibleQuota.usedBytes)} из {formatBytes(visibleQuota.limitBytes)}
           </span>
         ) : null}
       </div>
-      {quota ? (
+      {visibleQuota ? (
         <p className="drawer-note">
-          Файлы хранятся {quota.retentionDays} {quota.retentionDays === 1 ? "день" : "дн."} и затем
-          удаляются автоматически.
+          {scope === "shared"
+            ? `Файлы общей папки видны всем сотрудникам и хранятся ${visibleQuota.retentionDays} дн. Удалить файл может автор или администратор.`
+            : `Личные файлы хранятся ${visibleQuota.retentionDays} ${visibleQuota.retentionDays === 1 ? "день" : "дн."} и затем удаляются автоматически.`}
         </p>
       ) : null}
-      {loading && files.length === 0 ? (
+      {loading && visibleFiles.length === 0 ? (
         <p className="empty-state">Загрузка списка файлов…</p>
-      ) : files.length === 0 ? (
+      ) : visibleFiles.length === 0 ? (
         <p className="empty-state">
-          Файлов пока нет. Загрузите файл или скачайте его из удалённого браузера.
+          {scope === "shared"
+            ? "В общей папке пока нет файлов."
+            : "Файлов пока нет. Загрузите файл или скачайте его из удалённого браузера."}
         </p>
       ) : (
         <ul className="file-list">
-          {files.map((file) => (
+          {visibleFiles.map((file) => (
             <li key={file.id} className="file-item">
               <div className="file-info">
                 <span className="file-name" title={file.name}>
                   {file.name}
                 </span>
                 <span className="file-meta">
-                  {file.kind === "download" ? "Из браузера" : "Загружен"} · {formatBytes(file.size)} ·{" "}
+                  {file.scope === "shared"
+                    ? `Общий · ${file.ownerDisplayName ?? "сотрудник"}`
+                    : file.kind === "download"
+                      ? "Из браузера"
+                      : "Загружен"}{" "}
+                  · {formatBytes(file.size)} ·{" "}
                   {formatDateTime(file.createdAt)}
                 </span>
               </div>
@@ -90,15 +129,17 @@ export function FilesDrawer({
                 >
                   <Icon name="download" size={17} />
                 </a>
-                <button
-                  type="button"
-                  className="icon-button danger"
-                  aria-label={`Удалить ${file.name}`}
-                  title="Удалить"
-                  onClick={() => onDelete(file)}
-                >
-                  <Icon name="trash" size={17} />
-                </button>
+                {file.scope !== "shared" || isAdmin || file.ownerId === currentUserId ? (
+                  <button
+                    type="button"
+                    className="icon-button danger"
+                    aria-label={`Удалить ${file.name}`}
+                    title="Удалить"
+                    onClick={() => onDelete(file)}
+                  >
+                    <Icon name="trash" size={17} />
+                  </button>
+                ) : null}
               </div>
             </li>
           ))}

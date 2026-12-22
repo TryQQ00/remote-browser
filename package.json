@@ -16,6 +16,8 @@
   "scripts": {
     "build": "npm run build -w @rb/protocol && npm run build -w @rb/server && npm run build -w @rb/web && npm run build -w @rb/browser-agent && npm run build -w @rb/telegram-bot",
     "build:protocol": "npm run build -w @rb/protocol",
+    "e2e": "bash scripts/testing/run-e2e.sh",
+    "e2e:test": "node scripts/testing/e2e.mjs",
     "dev:server": "npm run dev -w @rb/server",
     "dev:web": "npm run dev -w @rb/web",
     "dev:agent": "npm run dev -w @rb/browser-agent",

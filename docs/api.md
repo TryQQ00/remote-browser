@@ -144,6 +144,10 @@ CSRF-токен возвращается в ответе входа и `/api/aut
 ```
 
 Тикет одноразовый, живёт 30 секунд и привязан к текущей сессии и пользователю.
+Тело запроса необязательно. Администратор может передать
+`{ "preparationSlotId": "slot-1" }`, чтобы получить тикет на конкретный
+`preparation`-workspace, который он создал; тикет остаётся привязанным к этому
+workspace и сессии администратора. Для остальных пользователей такой запрос — 403.
 
 ### `GET /ws`
 
@@ -171,6 +175,7 @@ CSRF-токен возвращается в ответе входа и `/api/aut
 | 4004 | нет прав |
 | 4005 | нет свободных мест |
 | 4006 | внутренняя ошибка |
+| 4007 | подготовка слота завершена/отменена |
 
 ### Клиентские сообщения (JSON)
 
@@ -190,6 +195,7 @@ CSRF-токен возвращается в ответе входа и `/api/aut
 | `clipboard.paste` | `text`, `mode` (`native`\|`insert`) | Вставить текст |
 | `filechooser.select` | `chooserId`, `fileId`, `fileName?` | Выбрать/отменить файл |
 | `stream` | `quality` (`low`\|`balanced`\|`high`) | Качество потока |
+| `visibility` | `hidden` (boolean) | Скрыта ли вкладка локального UI; при `true` агент приостанавливает screencast, не закрывая страницу |
 | `ping` | `nonce` | Проверка соединения |
 
 `fileName` для выбора файла заполняет доверенный app, а не UI. UI не может подменить
@@ -235,13 +241,15 @@ UI                         app                       browser-N
 ## Файлы
 
 Все запросы требуют сессию. Ответы не содержат содержимое файла, кроме `/content`.
+`FileInfo` теперь включает поле `scope` (`private`/`shared`); у общих файлов также
+присутствуют `ownerId` и `ownerDisplayName`.
 
 ### `GET /api/files`
 
 Возвращает список файлов текущего пользователя:
 
 ```json
-{ "files": [ { "id": "...", "name": "report.pdf", "size": 1234, "kind": "upload", "createdAt": "...", "expiresAt": "..." } ] }
+{ "files": [ { "id": "...", "name": "report.pdf", "size": 1234, "kind": "upload", "scope": "private", "createdAt": "...", "expiresAt": "..." } ] }
 ```
 
 ### `POST /api/files`
@@ -267,13 +275,31 @@ UI                         app                       browser-N
 
 Удаляет собственный файл; возвращает `204`.
 
+### Общая папка
+
+Доступна всем аутентифицированным сотрудникам и администраторам. Чтение и загрузка
+разрешены всем, удаление — только автору файла или администратору.
+
+| Метод | Путь | Назначение |
+|---|---|---|
+| GET | `/api/shared-files` | Список общих файлов, владелец и квота `SHARED_QUOTA_BYTES` |
+| POST | `/api/shared-files` | Загрузить файл (`multipart/form-data`, поле `file`, CSRF) |
+| GET | `/api/shared-files/:id/content` | Скачать общий файл (только с сессией) |
+| DELETE | `/api/shared-files/:id` | Удалить свой файл или любой файл администратором |
+
+Загрузка подчиняется ограничениям `MAX_UPLOAD_BYTES`, `SHARED_QUOTA_BYTES` и
+`SHARED_FILE_RETENTION_DAYS`. Файлы хранятся отдельно от профилей браузеров и от
+личных каталогов. При превышении квоты — `413 quota_exceeded`; чужое удаление — `403
+file_forbidden`. Общие файлы никогда не отдаются по частному маршруту `/api/files`.
+
 ### Внутренние файловые маршруты (не публичные)
 
 - `GET /internal/files/:id/content`
 - `POST /internal/files`
 
-Требуют `x-internal-secret`, `x-workspace-id`, `x-workspace-token`; предназначены
-только для агента. Nginx блокирует `/internal` снаружи.
+Требуют производный для слота `x-internal-secret`, `x-workspace-id` и
+`x-workspace-token`; предназначены только для агента. Nginx блокирует `/internal`
+снаружи.
 
 ## Администрирование
 
@@ -290,6 +316,11 @@ UI                         app                       browser-N
 | DELETE | `/api/admin/users/:id/telegram` | Отвязать Telegram и отозвать сеансы |
 | POST | `/api/admin/users/:id/telegram/revoke-links` | Аннулировать Magic Link и приглашения |
 | POST | `/api/admin/users/:id/reassign-workspace` | Очистить профиль и назначить слот заново |
+| POST | `/api/admin/users/:id/prepare-workspace` | Создать/продолжить подготовку слота для сотрудника |
+| GET | `/api/admin/slots/:slotId/preparation` | Информация о подготовке и целевом сотруднике |
+| POST | `/api/admin/slots/:slotId/preparation/finish` | Передать подготовленный профиль сотруднику и сохранить вкладки |
+| DELETE | `/api/admin/slots/:slotId/preparation` | Отменить подготовку, выгрузить браузер и очистить профиль |
+| PATCH | `/api/admin/users/:id/workspace-status` | Установить `ready` или `reauth_required` (кроме занятого слота) |
 | GET | `/api/admin/connections` | Активные подключения |
 | POST | `/api/admin/connections/:id/terminate` | Завершить подключение |
 | POST | `/api/admin/users/:id/restart-workspace` | Перезапустить браузер пользователя |
@@ -340,7 +371,15 @@ WebSocket закрываются сервером.
 аннулированных Magic Link и приглашений; активные сессии при этом не закрываются.
 `reassign-workspace` освобождает текущий слот, очищает профиль и закрепляет слот
 заново (по возможности на другой свободный слот); если слота не было — просто
-закрепляет свободный.
+закрепляет свободный. Подготовка (`prepare-workspace`) разрешена только сотруднику
+без назначенного workspace и только свободному слоту; при отсутствии ёмкости — 503.
+Завершение подготовки меняет владельца того же workspace-ID, поэтому профиль и
+открытые вкладки остаются. Пока слот занят, `workspace-status` возвращает 409.
+
+`GET /api/admin/users` для пользователя отдаёт `workspace.lifecycleStatus` и объект
+`preparation` (`slotId`, `preparedById`, `preparedAt`). `GET /api/admin/status`
+возвращает `workspaceStatus`: `not_configured`, `ready`, `occupied` или
+`requires_reauth`, а также вид назначения и целевого сотрудника подготовки.
 
 ## Ограничения и договорённости
 

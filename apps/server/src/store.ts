@@ -86,7 +86,14 @@ export interface WorkspaceRecord {
   slot_id: string;
   created_at: string;
   last_used_at: string;
+  kind: "employee" | "preparation";
+  lifecycle_status: "not_configured" | "ready" | "reauth_required";
+  prepared_by: string | null;
+  prepared_at: string | null;
+  prepared_for_user_id: string | null;
 }
+
+export type WorkspaceLifecycleStatus = WorkspaceRecord["lifecycle_status"];
 
 export interface FileRecord {
   id: string;
@@ -95,9 +102,15 @@ export interface FileRecord {
   size: number;
   mime: string;
   kind: "upload" | "download";
+  scope: "private" | "shared";
   created_at: string;
   expires_at: string;
   last_accessed_at: string | null;
+}
+
+export interface SharedFileRecord extends FileRecord {
+  owner_display_name: string;
+  owner_username: string;
 }
 
 export interface ErrorRecord {
@@ -242,6 +255,40 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_telegram_invites_user ON telegram_invites(user_id);
   CREATE INDEX idx_telegram_invites_expires ON telegram_invites(expires_at);
+  `,
+  `
+  ALTER TABLE files ADD COLUMN scope TEXT NOT NULL DEFAULT 'private'
+    CHECK (scope IN ('private', 'shared'));
+  CREATE INDEX idx_files_scope ON files(scope);
+  `,
+  `
+  CREATE TABLE workspaces_new (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    slot_id TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'employee' CHECK (kind IN ('employee', 'preparation')),
+    lifecycle_status TEXT NOT NULL DEFAULT 'not_configured'
+      CHECK (lifecycle_status IN ('not_configured', 'ready', 'reauth_required')),
+    prepared_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+    prepared_at TEXT,
+    prepared_for_user_id TEXT REFERENCES users(id) ON DELETE SET NULL
+  );
+  INSERT INTO workspaces_new
+    (id, user_id, slot_id, created_at, last_used_at, kind, lifecycle_status)
+  SELECT id, user_id, slot_id, created_at, last_used_at, 'employee', 'ready'
+  FROM workspaces;
+  DROP TABLE workspaces;
+  ALTER TABLE workspaces_new RENAME TO workspaces;
+  CREATE UNIQUE INDEX idx_workspaces_employee_user
+    ON workspaces(user_id) WHERE kind = 'employee';
+  CREATE UNIQUE INDEX idx_workspaces_preparation_target
+    ON workspaces(prepared_for_user_id)
+    WHERE kind = 'preparation' AND prepared_for_user_id IS NOT NULL;
+  CREATE INDEX idx_workspaces_kind ON workspaces(kind);
+  CREATE INDEX idx_workspaces_prepared_for
+    ON workspaces(prepared_for_user_id) WHERE prepared_for_user_id IS NOT NULL;
   `,
 ];
 
@@ -763,7 +810,9 @@ export class Store {
   // ---- Workspaces --------------------------------------------------------
 
   getWorkspaceByUserId(userId: string): WorkspaceRecord | undefined {
-    return this.db.prepare("SELECT * FROM workspaces WHERE user_id = ?").get(userId) as
+    return this.db
+      .prepare("SELECT * FROM workspaces WHERE user_id = ? AND kind = 'employee'")
+      .get(userId) as
       | WorkspaceRecord
       | undefined;
   }
@@ -780,14 +829,24 @@ export class Store {
       | undefined;
   }
 
-  listWorkspaces(): Array<WorkspaceRecord & { username: string; display_name: string }> {
+  listWorkspaces(
+    kind?: "employee" | "preparation",
+  ): Array<WorkspaceRecord & { username: string; display_name: string }> {
+    const where = kind ? "WHERE w.kind = ?" : "";
+    const statement = this.db.prepare(
+      `SELECT w.*, u.username, u.display_name
+       FROM workspaces w JOIN users u ON u.id = w.user_id
+       ${where}
+       ORDER BY w.created_at ASC`,
+    );
+    const rows = kind ? statement.all(kind) : statement.all();
+    return rows as unknown as Array<WorkspaceRecord & { username: string; display_name: string }>;
+  }
+
+  getPreparationForTarget(targetUserId: string): WorkspaceRecord | undefined {
     return this.db
-      .prepare(
-        `SELECT w.*, u.username, u.display_name
-         FROM workspaces w JOIN users u ON u.id = w.user_id
-         ORDER BY w.created_at ASC`,
-      )
-      .all() as unknown as Array<WorkspaceRecord & { username: string; display_name: string }>;
+      .prepare("SELECT * FROM workspaces WHERE kind = 'preparation' AND prepared_for_user_id = ?")
+      .get(targetUserId) as WorkspaceRecord | undefined;
   }
 
   createWorkspace(userId: string, slotId: string): WorkspaceRecord {
@@ -799,6 +858,93 @@ export class Store {
     const workspace = this.getWorkspaceById(id);
     if (!workspace) throw new Error("Не удалось создать рабочее пространство");
     return workspace;
+  }
+
+  createPreparationWorkspace(
+    adminUserId: string,
+    targetUserId: string,
+    slotIds: string[],
+  ): WorkspaceRecord | null {
+    const now = nowIso();
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const existing = this.getPreparationForTarget(targetUserId);
+      if (existing) {
+        this.db.exec("COMMIT");
+        return existing;
+      }
+      const occupied = new Set(
+        (this.db.prepare("SELECT slot_id FROM workspaces").all() as Array<{ slot_id: string }>).map(
+          (row) => row.slot_id,
+        ),
+      );
+      const slotId = slotIds.find((candidate) => !occupied.has(candidate));
+      if (!slotId) {
+        this.db.exec("ROLLBACK");
+        return null;
+      }
+      const id = randomUUID();
+      this.db
+        .prepare(
+          `INSERT INTO workspaces
+            (id, user_id, slot_id, created_at, last_used_at, kind, lifecycle_status, prepared_by, prepared_for_user_id)
+           VALUES (?, ?, ?, ?, ?, 'preparation', 'not_configured', ?, ?)`,
+        )
+        .run(id, adminUserId, slotId, now, now, adminUserId, targetUserId);
+      this.db.exec("COMMIT");
+      const workspace = this.getWorkspaceById(id);
+      if (!workspace) throw new Error("Не удалось создать место подготовки");
+      return workspace;
+    } catch (error) {
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        // The transaction may already have been rolled back.
+      }
+      throw error;
+    }
+  }
+
+  convertPreparationToEmployee(
+    workspaceId: string,
+    targetUserId: string,
+    actorUserId: string,
+  ): WorkspaceRecord | undefined {
+    const now = nowIso();
+    const result = this.db
+      .prepare(
+        `UPDATE workspaces
+         SET kind = 'employee',
+             user_id = ?,
+             lifecycle_status = 'ready',
+             prepared_by = ?,
+             prepared_at = ?,
+             prepared_for_user_id = ?
+         WHERE id = ? AND kind = 'preparation' AND prepared_for_user_id = ?`,
+      )
+      .run(targetUserId, actorUserId, now, targetUserId, workspaceId, targetUserId);
+    if (Number(result.changes) !== 1) return undefined;
+    return this.getWorkspaceById(workspaceId);
+  }
+
+  setWorkspaceLifecycleStatus(
+    workspaceId: string,
+    status: "ready" | "reauth_required",
+  ): WorkspaceRecord | undefined {
+    this.db
+      .prepare(
+        "UPDATE workspaces SET lifecycle_status = ? WHERE id = ? AND kind = 'employee'",
+      )
+      .run(status, workspaceId);
+    return this.getWorkspaceById(workspaceId);
+  }
+
+  markWorkspaceReadyIfNotConfigured(workspaceId: string): void {
+    this.db
+      .prepare(
+        "UPDATE workspaces SET lifecycle_status = 'ready' WHERE id = ? AND kind = 'employee' AND lifecycle_status = 'not_configured'",
+      )
+      .run(workspaceId);
   }
 
   touchWorkspace(workspaceId: string): void {
@@ -822,13 +968,14 @@ export class Store {
     size: number;
     mime: string;
     kind: "upload" | "download";
+    scope?: "private" | "shared";
     createdAt: string;
     expiresAt: string;
   }): void {
     this.db
       .prepare(
-        `INSERT INTO files (id, user_id, name, size, mime, kind, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO files (id, user_id, name, size, mime, kind, scope, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -837,27 +984,60 @@ export class Store {
         input.size,
         input.mime,
         input.kind,
+        input.scope ?? "private",
         input.createdAt,
         input.expiresAt,
       );
   }
 
   getFileForUser(id: string, userId: string): FileRecord | undefined {
-    return this.db.prepare("SELECT * FROM files WHERE id = ? AND user_id = ?").get(id, userId) as
+    return this.db
+      .prepare("SELECT * FROM files WHERE id = ? AND user_id = ? AND scope = 'private'")
+      .get(id, userId) as
       | FileRecord
       | undefined;
   }
 
   listFilesForUser(userId: string): FileRecord[] {
     return this.db
-      .prepare("SELECT * FROM files WHERE user_id = ? ORDER BY created_at DESC")
+      .prepare("SELECT * FROM files WHERE user_id = ? AND scope = 'private' ORDER BY created_at DESC")
       .all(userId) as unknown as FileRecord[];
   }
 
   sumFileBytesForUser(userId: string): number {
     const row = this.db
-      .prepare("SELECT COALESCE(SUM(size), 0) AS total FROM files WHERE user_id = ?")
+      .prepare(
+        "SELECT COALESCE(SUM(size), 0) AS total FROM files WHERE user_id = ? AND scope = 'private'",
+      )
       .get(userId) as { total: number };
+    return Number(row.total);
+  }
+
+  listSharedFiles(): SharedFileRecord[] {
+    return this.db
+      .prepare(
+        `SELECT f.*, u.display_name AS owner_display_name, u.username AS owner_username
+         FROM files f JOIN users u ON u.id = f.user_id
+         WHERE f.scope = 'shared'
+         ORDER BY f.created_at DESC`,
+      )
+      .all() as unknown as SharedFileRecord[];
+  }
+
+  getSharedFile(id: string): SharedFileRecord | undefined {
+    return this.db
+      .prepare(
+        `SELECT f.*, u.display_name AS owner_display_name, u.username AS owner_username
+         FROM files f JOIN users u ON u.id = f.user_id
+         WHERE f.id = ? AND f.scope = 'shared'`,
+      )
+      .get(id) as SharedFileRecord | undefined;
+  }
+
+  sumSharedFileBytes(): number {
+    const row = this.db
+      .prepare("SELECT COALESCE(SUM(size), 0) AS total FROM files WHERE scope = 'shared'")
+      .get() as { total: number };
     return Number(row.total);
   }
 

@@ -187,7 +187,10 @@ describe("authentication methods", () => {
       assert.equal(user?.telegram_user_id, null);
       assert.equal(user?.telegram_login_enabled, 0);
       assert.equal(store.findAuthSessionByTokenHash("legacy-token")?.auth_method, "password");
-      assert.equal((store.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 2);
+      assert.equal(
+        (store.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version,
+        MIGRATIONS.length,
+      );
       store.close();
     } finally {
       rmSync(directory, { recursive: true, force: true });

@@ -7,6 +7,7 @@ import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { useNavigate } from "react-router-dom";
 import type {
@@ -91,7 +92,13 @@ function pointerButton(button: number): "left" | "middle" | "right" {
   return "left";
 }
 
-export function WorkspacePage() {
+export function WorkspacePage({
+  preparationSlotId,
+  preparationBar,
+}: {
+  preparationSlotId?: string;
+  preparationBar?: ReactNode;
+} = {}) {
   const auth = useAuth();
   const navigate = useNavigate();
   const coarsePointer = isCoarsePointer();
@@ -112,6 +119,7 @@ export function WorkspacePage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [chooser, setChooser] = useState<ChooserState | null>(null);
   const [filesData, setFilesData] = useState<FilesResponse | null>(null);
+  const [sharedFilesData, setSharedFilesData] = useState<FilesResponse | null>(null);
   const [filesLoading, setFilesLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [text, setText] = useState("");
@@ -193,8 +201,12 @@ export function WorkspacePage() {
     async (quiet = false): Promise<void> => {
       setFilesLoading(true);
       try {
-        const data = await apiRequest<FilesResponse>("/api/files");
+        const [data, shared] = await Promise.all([
+          apiRequest<FilesResponse>("/api/files"),
+          apiRequest<FilesResponse>("/api/shared-files"),
+        ]);
         setFilesData(data);
+        setSharedFilesData(shared);
       } catch (error) {
         if (!quiet) {
           showToast(error instanceof ApiError ? error.message : "Не удалось загрузить файлы", "error");
@@ -207,17 +219,20 @@ export function WorkspacePage() {
   );
 
   const uploadFile = useCallback(
-    async (file: File): Promise<FileInfo | null> => {
+    async (file: File, scope: "private" | "shared"): Promise<FileInfo | null> => {
       if (uploadingRef.current) return null;
       uploadingRef.current = true;
       setUploading(true);
       const formData = new FormData();
       formData.append("file", file);
       try {
-        const response = await apiRequest<{ file: FileInfo }>("/api/files", {
-          method: "POST",
-          formData,
-        });
+        const response = await apiRequest<{ file: FileInfo }>(
+          scope === "shared" ? "/api/shared-files" : "/api/files",
+          {
+            method: "POST",
+            formData,
+          },
+        );
         await loadFiles(true);
         return response.file;
       } catch (error) {
@@ -329,24 +344,27 @@ export function WorkspacePage() {
   }, []);
 
   useEffect(() => {
-    const connection = new BrowserConnection({
-      onEvent: (event) => eventHandlerRef.current(event),
-      onFrame: (data) => frameHandlerRef.current(data),
-      onStatus: (status, message) => {
-        setConnectionStatus(status);
-        setConnectionMessage(message);
-        if (status !== "connected") {
-          setChooser(null);
-          setCopyBusy(false);
-        }
+    const connection = new BrowserConnection(
+      {
+        onEvent: (event) => eventHandlerRef.current(event),
+        onFrame: (data) => frameHandlerRef.current(data),
+        onStatus: (status, message) => {
+          setConnectionStatus(status);
+          setConnectionMessage(message);
+          if (status !== "connected") {
+            setChooser(null);
+            setCopyBusy(false);
+          }
+        },
+        onAuthExpired: () => {
+          window.dispatchEvent(new Event("rb:unauthorized"));
+        },
+        onAuthRefresh: () => {
+          window.dispatchEvent(new Event("rb:refresh-auth"));
+        },
       },
-      onAuthExpired: () => {
-        window.dispatchEvent(new Event("rb:unauthorized"));
-      },
-      onAuthRefresh: () => {
-        window.dispatchEvent(new Event("rb:refresh-auth"));
-      },
-    });
+      { preparationSlotId },
+    );
     connectionRef.current = connection;
     connection.start();
     return () => {
@@ -354,7 +372,7 @@ export function WorkspacePage() {
       connection.stop();
       connectionRef.current = null;
     };
-  }, []);
+  }, [preparationSlotId]);
 
   useEffect(() => {
     void loadFiles(false);
@@ -803,15 +821,17 @@ export function WorkspacePage() {
     selectChooserFile(null);
   };
 
-  const handlePanelUpload = async (file: File): Promise<void> => {
-    const uploaded = await uploadFile(file);
-    if (uploaded) showToast("Файл загружен", "success", undefined, 2200);
+  const handlePanelUpload = async (file: File, scope: "private" | "shared"): Promise<void> => {
+    const uploaded = await uploadFile(file, scope);
+    if (uploaded) {
+      showToast(scope === "shared" ? "Файл добавлен в общую папку" : "Файл загружен", "success", undefined, 2200);
+    }
   };
 
   const handleChooserUpload = async (file: File): Promise<void> => {
     const current = chooserRef.current;
     if (!current) return;
-    const uploaded = await uploadFile(file);
+    const uploaded = await uploadFile(file, "private");
     if (uploaded && chooserRef.current?.chooserId === current.chooserId) {
       if (send({ type: "filechooser.select", chooserId: current.chooserId, fileId: uploaded.id })) {
         setChooser(null);
@@ -822,7 +842,10 @@ export function WorkspacePage() {
   const deleteFile = async (file: FileInfo): Promise<void> => {
     if (!window.confirm(`Удалить файл «${file.name}»?`)) return;
     try {
-      await apiRequest<void>(`/api/files/${encodeURIComponent(file.id)}`, { method: "DELETE" });
+      await apiRequest<void>(
+        `${file.scope === "shared" ? "/api/shared-files" : "/api/files"}/${encodeURIComponent(file.id)}`,
+        { method: "DELETE" },
+      );
       await loadFiles(true);
       showToast("Файл удалён", "success", undefined, 2000);
     } catch (error) {
@@ -1012,6 +1035,7 @@ export function WorkspacePage() {
   return (
     <div className="workspace-shell">
       <AppHeader />
+      {preparationBar}
       <div className="workspace-main" ref={workspaceMainRef}>
         <div className="browser-toolbar">
           <div className="toolbar-nav">
@@ -1069,6 +1093,12 @@ export function WorkspacePage() {
                 setAddress(displayUrl(activeTab?.url ?? ""));
               }}
               onChange={(event) => setAddress(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
             />
           </form>
           <button
@@ -1271,9 +1301,13 @@ export function WorkspacePage() {
         onClose={() => setActivePanel(null)}
         files={filesData?.files ?? []}
         quota={filesData?.quota ?? null}
+        sharedFiles={sharedFilesData?.files ?? []}
+        sharedQuota={sharedFilesData?.quota ?? null}
+        currentUserId={auth.user?.id ?? null}
+        isAdmin={auth.user?.role === "admin"}
         loading={filesLoading}
         uploading={uploading}
-        onUpload={(file) => void handlePanelUpload(file)}
+        onUpload={(file, scope) => void handlePanelUpload(file, scope)}
         onDelete={(file) => void deleteFile(file)}
       />
       <TextDrawer

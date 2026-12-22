@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
 import {
   wsAuthMessageSchema,
   WS_CLOSE_FORBIDDEN,
@@ -8,6 +9,13 @@ import type WebSocket from "ws";
 import type { AppContext } from "../context.js";
 import { HttpError, isHttpError } from "../errors.js";
 import type { AuthContext } from "../store.js";
+import type { EnsuredWorkspace } from "../workspaces.js";
+
+const ticketBodySchema = z
+  .object({
+    preparationSlotId: z.string().min(1).max(64).optional(),
+  })
+  .strict();
 
 export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
   const { config, store, ticketStore, workspaces, manager } = ctx;
@@ -18,6 +26,34 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
     async (request) => {
       const auth = request.auth;
       if (!auth) throw new HttpError(401, "unauthorized", "Требуется вход");
+      const parsedBody = ticketBodySchema.safeParse(request.body ?? {});
+      if (!parsedBody.success) {
+        throw new HttpError(400, "invalid_request", "Некорректный запрос");
+      }
+      if (parsedBody.data.preparationSlotId) {
+        if (auth.user.role !== "admin") {
+          throw new HttpError(403, "forbidden", "Подготовка доступна только администратору");
+        }
+        const workspace = store.getWorkspaceBySlot(parsedBody.data.preparationSlotId);
+        if (
+          !workspace ||
+          workspace.kind !== "preparation" ||
+          workspace.user_id !== auth.user.id ||
+          !workspace.prepared_for_user_id ||
+          !workspaces.getSlot(workspace.slot_id)
+        ) {
+          throw new HttpError(
+            403,
+            "preparation_unavailable",
+            "Подготовка рабочего места недоступна",
+          );
+        }
+        const ticket = ticketStore.create(auth.user.id, auth.session.id, {
+          workspaceId: workspace.id,
+          preparation: true,
+        });
+        return { ticket: ticket.ticket, expiresInMs: ticket.expiresInMs };
+      }
       workspaces.ensureForUser(auth.user.id);
       const ticket = ticketStore.create(auth.user.id, auth.session.id);
       return {
@@ -113,9 +149,25 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
           user: session.user,
           csrfToken: session.csrf_token,
         };
-        let ensured;
+        let ensured: EnsuredWorkspace;
         try {
-          ensured = workspaces.ensureForUser(freshAuth.user.id);
+          if (ticket.preparation) {
+            const workspace = ticket.workspaceId ? store.getWorkspaceById(ticket.workspaceId) : undefined;
+            const slot = workspace ? workspaces.getSlot(workspace.slot_id) : undefined;
+            if (
+              freshAuth.user.role !== "admin" ||
+              !workspace ||
+              !slot ||
+              workspace.kind !== "preparation" ||
+              workspace.user_id !== freshAuth.user.id ||
+              !workspace.prepared_for_user_id
+            ) {
+              throw new HttpError(403, "forbidden", "Подготовка рабочего места недоступна");
+            }
+            ensured = { workspace, slot, wipeProfile: false };
+          } else {
+            ensured = workspaces.ensureForUser(freshAuth.user.id);
+          }
         } catch (error) {
           const code = isHttpError(error) ? error.code : "workspace_error";
           const message = isHttpError(error)
@@ -128,6 +180,8 @@ export function registerWsRoutes(app: FastifyInstance, ctx: AppContext): void {
           }
           if (code === "no_capacity") {
             socket.close(WS_CLOSE_NO_CAPACITY, "no_capacity");
+          } else if (code === "forbidden" || code === "preparation_unavailable") {
+            socket.close(WS_CLOSE_FORBIDDEN, code);
           } else {
             socket.close(1011, "workspace_error");
           }

@@ -2,6 +2,7 @@ import WebSocket from "ws";
 import { z } from "zod";
 import type { AppConfig, SlotConfig } from "./config.js";
 import { HttpError } from "./errors.js";
+import { deriveAgentSharedSecret } from "./agentSecrets.js";
 
 export interface AgentStatus {
   reachable: boolean;
@@ -39,16 +40,16 @@ export class AgentClient {
   connect(slot: SlotConfig): WebSocket {
     const base = slot.wsUrl.replace(/\/$/, "");
     return new WebSocket(`${base}/ws`, {
-      headers: { Authorization: `Bearer ${this.config.agentSharedSecret}` },
+      headers: { Authorization: `Bearer ${deriveAgentSharedSecret(this.config.agentSharedSecret, slot.id)}` },
       handshakeTimeout: 10_000,
       maxPayload: 16 * 1024 * 1024,
       perMessageDeflate: false,
     });
   }
 
-  private headers(extra: Record<string, string> = {}): Record<string, string> {
+  private headers(slot: SlotConfig, extra: Record<string, string> = {}): Record<string, string> {
     return {
-      Authorization: `Bearer ${this.config.agentSharedSecret}`,
+      Authorization: `Bearer ${deriveAgentSharedSecret(this.config.agentSharedSecret, slot.id)}`,
       "content-type": "application/json",
       ...extra,
     };
@@ -58,7 +59,7 @@ export class AgentClient {
     try {
       const response = await fetch(`${slot.httpUrl}/control`, {
         method: "POST",
-        headers: this.headers(),
+        headers: this.headers(slot),
         body: JSON.stringify({ action }),
         signal: AbortSignal.timeout(15_000),
       });
@@ -76,7 +77,9 @@ export class AgentClient {
   async status(slot: SlotConfig): Promise<AgentStatus> {
     try {
       const response = await fetch(`${slot.httpUrl}/status`, {
-        headers: { Authorization: `Bearer ${this.config.agentSharedSecret}` },
+        headers: {
+          Authorization: `Bearer ${deriveAgentSharedSecret(this.config.agentSharedSecret, slot.id)}`,
+        },
         signal: AbortSignal.timeout(3_000),
       });
       if (!response.ok) {

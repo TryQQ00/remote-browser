@@ -44,8 +44,14 @@ export class BrowserConnection {
   private reconnectTimer: number | null = null;
   private connectTimer: number | null = null;
   private pendingCopies = new Map<string, PendingCopy>();
+  private readonly onVisibilityChange = (): void => {
+    this.send({ type: "visibility", hidden: document.hidden });
+  };
 
-  constructor(private readonly callbacks: ConnectionCallbacks) {}
+  constructor(
+    private readonly callbacks: ConnectionCallbacks,
+    private readonly options: { preparationSlotId?: string } = {},
+  ) {}
 
   get isReady(): boolean {
     return this.ready;
@@ -55,12 +61,14 @@ export class BrowserConnection {
     if (this.running) return;
     this.running = true;
     this.attempt = 0;
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
     void this.connect();
   }
 
   stop(): void {
     this.running = false;
     this.ready = false;
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.clearTimers();
     const ws = this.ws;
     this.ws = null;
@@ -144,6 +152,9 @@ export class BrowserConnection {
     try {
       const response = await apiRequest<{ ticket: string }>("/api/workspace/ws-ticket", {
         method: "POST",
+        ...(this.options.preparationSlotId
+          ? { body: { preparationSlotId: this.options.preparationSlotId } }
+          : {}),
       });
       ticket = response.ticket;
     } catch (error) {
@@ -218,6 +229,7 @@ export class BrowserConnection {
             this.connectTimer = null;
           }
           this.setStatus("connected");
+          this.onVisibilityChange();
         }
         if (message.type === "clipboardResult") {
           const pending = this.pendingCopies.get(message.requestId);
@@ -273,6 +285,11 @@ export class BrowserConnection {
     }
     if (code === 4005) {
       this.setStatus("error", "Нет свободных рабочих мест. Попробуйте позже.");
+      return;
+    }
+    if (code === 4007) {
+      this.running = false;
+      this.setStatus("error", "Подготовка рабочего места завершена.");
       return;
     }
     const attempt = this.attempt + 1;

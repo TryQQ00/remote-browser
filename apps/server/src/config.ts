@@ -35,7 +35,9 @@ const rawConfigSchema = z.object({
     .default("https://example.com/"),
   MAX_UPLOAD_BYTES: z.coerce.number().int().min(1_000_000).max(1_073_741_824).default(104_857_600),
   USER_QUOTA_BYTES: z.coerce.number().int().min(10_000_000).default(524_288_000),
+  SHARED_QUOTA_BYTES: z.coerce.number().int().min(10_000_000).default(1_073_741_824),
   FILE_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(7),
+  SHARED_FILE_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(365),
   LOGIN_WINDOW_MINUTES: z.coerce.number().int().min(1).max(1440).default(10),
   LOGIN_MAX_FAILURES: z.coerce.number().int().min(1).max(100).default(5),
   LOGIN_LOCK_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
@@ -75,7 +77,9 @@ export interface AppConfig {
   startUrl: string;
   maxUploadBytes: number;
   userQuotaBytes: number;
+  sharedQuotaBytes: number;
   fileRetentionDays: number;
+  sharedFileRetentionDays: number;
   loginWindowMs: number;
   loginMaxFailures: number;
   loginLockMs: number;
@@ -180,7 +184,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     startUrl: raw.START_URL,
     maxUploadBytes: raw.MAX_UPLOAD_BYTES,
     userQuotaBytes: raw.USER_QUOTA_BYTES,
+    sharedQuotaBytes: raw.SHARED_QUOTA_BYTES,
     fileRetentionDays: raw.FILE_RETENTION_DAYS,
+    sharedFileRetentionDays: raw.SHARED_FILE_RETENTION_DAYS,
     loginWindowMs: raw.LOGIN_WINDOW_MINUTES * 60 * 1000,
     loginMaxFailures: raw.LOGIN_MAX_FAILURES,
     loginLockMs: raw.LOGIN_LOCK_MINUTES * 60 * 1000,

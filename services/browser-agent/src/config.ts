@@ -14,7 +14,10 @@ const rawConfigSchema = z.object({
     .string()
     .optional()
     .transform((value) => (value && value.trim() ? value.trim() : undefined)),
-  IDLE_SUSPEND_MINUTES: z.coerce.number().int().min(1).max(1440).default(30),
+  // Minutes without a connected client before Chromium is unloaded. Zero
+  // disables automatic unloading. Input activity is intentionally irrelevant:
+  // long-running calculations keep the browser and its connection alive.
+  IDLE_UNLOAD_MINUTES: z.coerce.number().min(0).max(10080).default(120),
   MAX_FILE_BYTES: z.coerce.number().int().min(1_000_000).max(1_073_741_824).default(104_857_600),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error", "silent"]).default("info"),
 });
@@ -29,13 +32,17 @@ export interface AgentConfig {
   appInternalUrl: string;
   profileDir: string;
   egressProxy: string | undefined;
-  idleSuspendMs: number;
+  idleUnloadMs: number | null;
   maxFileBytes: number;
   logLevel: string;
 }
 
 export function loadAgentConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
-  const parsed = rawConfigSchema.safeParse(env);
+  const normalizedEnv: NodeJS.ProcessEnv = { ...env };
+  if (normalizedEnv.IDLE_UNLOAD_MINUTES === undefined && normalizedEnv.IDLE_SUSPEND_MINUTES !== undefined) {
+    normalizedEnv.IDLE_UNLOAD_MINUTES = normalizedEnv.IDLE_SUSPEND_MINUTES;
+  }
+  const parsed = rawConfigSchema.safeParse(normalizedEnv);
   if (!parsed.success) {
     const issues = parsed.error.issues
       .map((issue) => `${issue.path.join(".") || "(env)"}: ${issue.message}`)
@@ -63,7 +70,7 @@ export function loadAgentConfig(env: NodeJS.ProcessEnv = process.env): AgentConf
     appInternalUrl: raw.APP_INTERNAL_URL.replace(/\/$/, ""),
     profileDir,
     egressProxy: raw.EGRESS_PROXY,
-    idleSuspendMs: raw.IDLE_SUSPEND_MINUTES * 60_000,
+    idleUnloadMs: raw.IDLE_UNLOAD_MINUTES === 0 ? null : raw.IDLE_UNLOAD_MINUTES * 60_000,
     maxFileBytes: raw.MAX_FILE_BYTES,
     logLevel: raw.LOG_LEVEL,
   };

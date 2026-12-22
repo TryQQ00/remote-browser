@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import { loadConfig } from "../src/config.js";
 import { statusMessage, unauthorizedMessage, welcomeMessage } from "../src/handlers.js";
 import type { BotStatus } from "../src/api.js";
+import { retryDelayMs } from "../src/retry.js";
 
 function status(overrides: Partial<BotStatus> = {}): BotStatus {
   return {
@@ -56,5 +57,14 @@ describe("Telegram bot configuration", () => {
     assert.throws(() =>
       loadConfig({ APP_INTERNAL_URL: "http://app:3000", BOT_INTERNAL_SECRET: "short" }),
     );
+  });
+});
+
+describe("Telegram bot retry policy", () => {
+  test("backs off exponentially and is capped", () => {
+    assert.equal(retryDelayMs(1), 5_000);
+    assert.equal(retryDelayMs(2), 10_000);
+    assert.equal(retryDelayMs(3), 20_000);
+    assert.equal(retryDelayMs(20), 60_000);
   });
 });

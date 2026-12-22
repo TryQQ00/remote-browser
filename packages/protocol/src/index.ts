@@ -31,6 +31,9 @@ export const fileInfoSchema = z.object({
   name: z.string(),
   size: z.number().int().nonnegative(),
   kind: fileKindSchema,
+  scope: z.enum(["private", "shared"]),
+  ownerId: z.string().optional(),
+  ownerDisplayName: z.string().optional(),
   createdAt: z.string(),
   expiresAt: z.string(),
 });
@@ -128,6 +131,10 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     quality: streamQualitySchema,
   }),
   z.object({
+    type: z.literal("visibility"),
+    hidden: z.boolean(),
+  }),
+  z.object({
     type: z.literal("ping"),
     nonce: z.number(),
   }),
@@ -223,6 +230,7 @@ export const WS_CLOSE_TERMINATED = 4003;
 export const WS_CLOSE_FORBIDDEN = 4004;
 export const WS_CLOSE_NO_CAPACITY = 4005;
 export const WS_CLOSE_INTERNAL_ERROR = 4006;
+export const WS_CLOSE_PREPARATION_ENDED = 4007;
 
 export const STREAM_PRESETS: Record<
   StreamQuality,

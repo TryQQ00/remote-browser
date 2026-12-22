@@ -42,10 +42,17 @@ tar -czf "backups/config-${stamp}.tar.gz" \
   docker-compose.yml \
   deploy
 
-if docker compose exec -T app test -d /app/data/files; then
-  docker compose exec -T app tar -C /app/data -czf - files \
-    > "backups/files-${stamp}.tar.gz"
-fi
+docker compose exec -T app sh -c '
+  set -eu
+  dirs=""
+  [ -d /app/data/files ] && dirs="$dirs files"
+  [ -d /app/data/shared-files ] && dirs="$dirs shared-files"
+  [ -n "$dirs" ] || exit 3
+  tar -C /app/data -czf - $dirs
+' > "backups/files-${stamp}.tar.gz" || {
+  rm -f "backups/files-${stamp}.tar.gz"
+  echo "No user files or shared files directory yet; skipping the files archive." >&2
+}
 
 chmod 600 backups/*
 

@@ -23,6 +23,12 @@ interface CredentialsState {
   password: string;
 }
 
+const WORKSPACE_STATUS_LABELS: Record<string, string> = {
+  not_configured: "Не настроено",
+  ready: "Готово",
+  reauth_required: "Требует повторной авторизации",
+};
+
 function CredentialsDialog({
   credentials,
   onClose,
@@ -376,6 +382,74 @@ export function AdminUsersPage() {
     });
   };
 
+  const prepareWorkspace = async (user: AdminUser): Promise<void> => {
+    await runAction("prepare-workspace", async () => {
+      const response = await apiRequest<{ slotId: string; prepareUrl: string; created: boolean }>(
+        `/api/admin/users/${encodeURIComponent(user.id)}/prepare-workspace`,
+        { method: "POST" },
+      );
+      showToast(
+        response.created ? "Подготовка рабочего места начата" : "Продолжение подготовки",
+        "success",
+      );
+      navigate(response.prepareUrl);
+    });
+  };
+
+  const finishPreparation = async (user: AdminUser): Promise<void> => {
+    if (!user.preparation) return;
+    if (
+      !window.confirm(
+        `Завершить подготовку и передать рабочее место ${user.displayName}? Профиль и входы сохранятся.`,
+      )
+    ) {
+      return;
+    }
+    await runAction("finish-preparation", async () => {
+      await apiRequest(`/api/admin/slots/${encodeURIComponent(user.preparation!.slotId)}/preparation/finish`, {
+        method: "POST",
+      });
+      showToast("Рабочее место передано сотруднику", "success");
+      await loadUsers(true);
+    });
+  };
+
+  const cancelPreparation = async (user: AdminUser): Promise<void> => {
+    if (!user.preparation) return;
+    if (
+      !window.confirm(
+        `Отменить подготовку рабочего места ${user.displayName}? Профиль подготовки будет удалён.`,
+      )
+    ) {
+      return;
+    }
+    await runAction("cancel-preparation", async () => {
+      await apiRequest(
+        `/api/admin/slots/${encodeURIComponent(user.preparation!.slotId)}/preparation`,
+        { method: "DELETE" },
+      );
+      showToast("Подготовка отменена", "success");
+      await loadUsers(true);
+    });
+  };
+
+  const setWorkspaceStatus = async (
+    user: AdminUser,
+    status: "ready" | "reauth_required",
+  ): Promise<void> => {
+    await runAction("workspace-status", async () => {
+      await apiRequest(`/api/admin/users/${encodeURIComponent(user.id)}/workspace-status`, {
+        method: "PATCH",
+        body: { status },
+      });
+      showToast(
+        status === "ready" ? "Рабочее место отмечено готовым" : "Отмечено требование повторной авторизации",
+        "success",
+      );
+      await loadUsers(true);
+    });
+  };
+
   const inviteTelegram = async (user: AdminUser): Promise<void> => {
     await runAction("telegram-invite", async () => {
       const response = await apiRequest<TelegramInviteResponse>(
@@ -523,7 +597,13 @@ export function AdminUsersPage() {
                           {user.disabled ? "Отключён" : user.connected ? "Онлайн" : "Активен"}
                         </span>
                       </td>
-                      <td>{user.workspace ? user.workspace.slotId : "—"}</td>
+                      <td>
+                        {user.workspace
+                          ? user.workspace.slotId
+                          : user.preparation
+                            ? `Подготовка · ${user.preparation.slotId}`
+                            : "—"}
+                      </td>
                       <td>
                         {user.telegram.userId ? (
                           <>
@@ -690,7 +770,16 @@ export function AdminUsersPage() {
               </div>
               <div>
                 <dt>Рабочее место</dt>
-                <dd>{selectedUser.workspace ? selectedUser.workspace.slotId : "Не назначено"}</dd>
+                <dd>
+                  {selectedUser.workspace
+                    ? `${selectedUser.workspace.slotId} · ${
+                        WORKSPACE_STATUS_LABELS[selectedUser.workspace.lifecycleStatus] ??
+                        selectedUser.workspace.lifecycleStatus
+                      }`
+                    : selectedUser.preparation
+                      ? `Подготовка · ${selectedUser.preparation.slotId}`
+                      : "Не назначено"}
+                </dd>
               </div>
               <div>
                 <dt>Активные сессии</dt>
@@ -868,7 +957,91 @@ export function AdminUsersPage() {
                   </small>
                 </button>
               ) : null}
-              {selectedUser.id !== selfId && !selectedUser.disabled ? (
+              {selectedUser.id !== selfId &&
+              selectedUser.role === "employee" &&
+              !selectedUser.disabled &&
+              !selectedUser.workspace &&
+              !selectedUser.preparation ? (
+                <button
+                  type="button"
+                  className="action-row"
+                  disabled={busyAction !== null}
+                  onClick={() => void prepareWorkspace(selectedUser)}
+                >
+                  <span>Подготовить рабочее место</span>
+                  <small>
+                    Открыть браузер в режиме настройки и вручную войти в сервисы под сотрудника
+                  </small>
+                </button>
+              ) : null}
+              {selectedUser.preparation ? (
+                <>
+                  <button
+                    type="button"
+                    className="action-row"
+                    disabled={busyAction !== null}
+                    onClick={() =>
+                      navigate(
+                        `/admin/prepare/${encodeURIComponent(selectedUser.preparation!.slotId)}`,
+                      )
+                    }
+                  >
+                    <span>Продолжить подготовку</span>
+                    <small>
+                      Слот {selectedUser.preparation.slotId}. Профиль и входы сохраняются
+                    </small>
+                  </button>
+                  {!selectedUser.disabled ? (
+                    <button
+                      type="button"
+                      className="action-row"
+                      disabled={busyAction !== null}
+                      onClick={() => void finishPreparation(selectedUser)}
+                    >
+                      <span>Завершить подготовку и передать место</span>
+                      <small>Сохранить профиль и назначить слот сотруднику</small>
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="action-row danger"
+                    disabled={busyAction !== null}
+                    onClick={() => void cancelPreparation(selectedUser)}
+                  >
+                    <span>Отменить подготовку</span>
+                    <small>Остановить браузер и удалить профиль подготовки</small>
+                  </button>
+                </>
+              ) : null}
+              {selectedUser.workspace && !selectedUser.connected ? (
+                <>
+                  {selectedUser.workspace.lifecycleStatus !== "reauth_required" ? (
+                    <button
+                      type="button"
+                      className="action-row"
+                      disabled={busyAction !== null}
+                      onClick={() => void setWorkspaceStatus(selectedUser, "reauth_required")}
+                    >
+                      <span>Требует повторной авторизации</span>
+                      <small>Отметить, что в сторонних сервисах нужно войти заново</small>
+                    </button>
+                  ) : null}
+                  {selectedUser.workspace.lifecycleStatus !== "ready" ? (
+                    <button
+                      type="button"
+                      className="action-row"
+                      disabled={busyAction !== null}
+                      onClick={() => void setWorkspaceStatus(selectedUser, "ready")}
+                    >
+                      <span>Отметить рабочее место готовым</span>
+                      <small>Профиль настроен и готов к работе сотрудника</small>
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+              {selectedUser.id !== selfId &&
+              !selectedUser.disabled &&
+              !selectedUser.preparation ? (
                 <button
                   type="button"
                   className={`action-row ${selectedUser.workspace ? "danger" : ""}`}

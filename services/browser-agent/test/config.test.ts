@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { loadAgentConfig } from "../src/config.js";
+
+const base = {
+  AGENT_SHARED_SECRET: "a".repeat(32),
+  INTERNAL_API_SECRET: "b".repeat(32),
+  APP_INTERNAL_URL: "http://app:3000",
+  PROFILE_DIR: "/profile",
+};
+
+describe("browser unload configuration", () => {
+  test("defaults to two hours and accepts zero as disabled", () => {
+    const defaults = loadAgentConfig(base);
+    assert.equal(defaults.idleUnloadMs, 120 * 60_000);
+    const disabled = loadAgentConfig({ ...base, IDLE_UNLOAD_MINUTES: "0" });
+    assert.equal(disabled.idleUnloadMs, null);
+    const legacy = loadAgentConfig({ ...base, IDLE_SUSPEND_MINUTES: "45" });
+    assert.equal(legacy.idleUnloadMs, 45 * 60_000);
+  });
+});

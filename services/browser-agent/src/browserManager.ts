@@ -30,6 +30,12 @@ import {
 import type { AgentConfig } from "./config.js";
 import type { AgentLogger } from "./logger.js";
 import { findBrowserPid, ResourceSampler } from "./metrics.js";
+import {
+  buildTabSession,
+  isRestorableTabUrl,
+  readTabSession,
+  writeTabSession,
+} from "./tabSession.js";
 import { normalizeNavigationUrl, UrlRejectedError } from "./urlGuard.js";
 
 const CLIPBOARD_INIT_SCRIPT = `
@@ -196,6 +202,7 @@ interface ClientSession {
   workspaceToken: string;
   startUrl: string;
   quality: StreamQuality;
+  hidden: boolean;
   ready: boolean;
   preReady: ClientMessage[];
   queue: Promise<void>;
@@ -253,6 +260,9 @@ export class BrowserManager {
   private lifecycleQueue: Promise<void> = Promise.resolve();
   private mutationQueue: Promise<void> = Promise.resolve();
   private idleTimer: NodeJS.Timeout | null = null;
+  private tabPersistTimer: NodeJS.Timeout | null = null;
+  private tabsPersistenceReady = false;
+  private suppressStartUrlForNextLaunch = false;
   private titleTimer: NodeJS.Timeout | null = null;
   private titlePollBusy = false;
   private tabEmitTimer: NodeJS.Timeout | null = null;
@@ -266,6 +276,7 @@ export class BrowserManager {
   private pendingFileChoosers = new Map<string, PendingFileChooser>();
   private readonly uploadRoot = path.join(os.tmpdir(), "rb-uploads");
   private readonly profileMarker: string;
+  private readonly tabSessionFile: string;
   private readonly resourceSampler = new ResourceSampler();
 
   constructor(
@@ -273,6 +284,7 @@ export class BrowserManager {
     private readonly logger: AgentLogger,
   ) {
     this.profileMarker = path.join(config.profileDir, ".remote-browser-workspace");
+    this.tabSessionFile = path.join(config.profileDir, ".remote-browser-tabs.json");
   }
 
   attachSocket(ws: WebSocket): void {
@@ -323,6 +335,7 @@ export class BrowserManager {
         workspaceToken: parsed.data.workspaceToken,
         startUrl: parsed.data.startUrl,
         quality: "balanced",
+        hidden: false,
         ready: false,
         preReady: [],
         queue: Promise.resolve(),
@@ -514,7 +527,7 @@ export class BrowserManager {
           await this.startScreencastInternal(tab);
           await this.sendScreenshotInternal(tab);
         });
-        if (launched) {
+        if (launched && !this.suppressStartUrlForNextLaunch) {
           await this.navigateStartUrl(session);
         }
       })
@@ -558,15 +571,18 @@ export class BrowserManager {
 
   private scheduleIdleSuspend(): void {
     this.cancelIdleSuspend();
-    if (!this.context || this.client) return;
+    // Unloading is based only on client disconnect. Mouse/keyboard silence and
+    // long-running page computations never trigger it while a client is
+    // connected.
+    if (!this.context || this.client || this.config.idleUnloadMs === null) return;
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null;
       void this.enqueueLifecycle(async () => {
         if (this.client || !this.context) return;
         await this.enqueueMutation(() => this.disposeBrowserInternal(false));
-        this.logger.info("browser_suspended_idle");
+        this.logger.info("browser_unloaded_idle");
       }).catch(() => undefined);
-    }, this.config.idleSuspendMs);
+    }, this.config.idleUnloadMs);
     this.idleTimer.unref();
   }
 
@@ -574,6 +590,37 @@ export class BrowserManager {
     if (this.idleTimer) {
       clearTimeout(this.idleTimer);
       this.idleTimer = null;
+    }
+  }
+
+  private schedulePersistTabs(): void {
+    if (!this.tabsPersistenceReady || this.tabPersistTimer) return;
+    this.tabPersistTimer = setTimeout(() => {
+      this.tabPersistTimer = null;
+      void this.persistTabsNow();
+    }, 300);
+    this.tabPersistTimer.unref();
+  }
+
+  private cancelTabPersistence(): void {
+    if (this.tabPersistTimer) {
+      clearTimeout(this.tabPersistTimer);
+      this.tabPersistTimer = null;
+    }
+  }
+
+  private async persistTabsNow(): Promise<void> {
+    if (!this.tabsPersistenceReady || !this.context) return;
+    const tabs = Array.from(this.tabs.values()).filter((tab) => !tab.removed);
+    const activeIndex = tabs.findIndex((tab) => tab.id === this.activeTabId);
+    const session = buildTabSession(
+      tabs.map((tab) => ({ url: tab.url })),
+      activeIndex,
+    );
+    try {
+      await writeTabSession(this.tabSessionFile, session);
+    } catch {
+      this.logger.warn("tab_session_persist_failed");
     }
   }
 
@@ -614,11 +661,11 @@ export class BrowserManager {
 
   private async launchBrowserInternal(): Promise<void> {
     if (this.context) return;
+    this.tabsPersistenceReady = false;
+    this.suppressStartUrlForNextLaunch = false;
     await fsp.mkdir(this.config.profileDir, { recursive: true, mode: 0o700 });
     await this.removeStaleSingletonFiles();
     const args = [
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
       "--disable-dev-shm-usage",
       "--disable-gpu",
       "--disable-quic",
@@ -656,7 +703,7 @@ export class BrowserManager {
         headless: true,
         viewport: null,
         acceptDownloads: true,
-        chromiumSandbox: false,
+        chromiumSandbox: true,
         args,
         env: browserEnv,
         ...(process.env.BROWSER_TIMEZONE ? { timezoneId: process.env.BROWSER_TIMEZONE } : {}),
@@ -678,10 +725,6 @@ export class BrowserManager {
     this.viewport = normalizeViewport(this.viewport.width, this.viewport.height);
     this.logger.info("browser_launched");
 
-    context.on("page", (page) => {
-      if (this.context !== context) return;
-      void this.enqueueMutation(() => this.attachPageInternal(page, true)).catch(() => undefined);
-    });
     context.on("close", () => {
       if (this.context === context) {
         this.handleContextClosedUnexpectedly(context);
@@ -701,6 +744,40 @@ export class BrowserManager {
     for (const page of existing) {
       await this.attachPageInternal(page, false);
     }
+    const savedTabs = await readTabSession(this.tabSessionFile);
+    const restoredByChromium = existing.some((page) => isRestorableTabUrl(page.url()));
+    if (savedTabs && !restoredByChromium) {
+      try {
+        const reusable = Array.from(this.tabs.values()).filter((tab) => !isRestorableTabUrl(tab.url));
+        const opened: TabState[] = [];
+        const navigations: Array<Promise<void>> = [];
+        for (const savedTab of savedTabs.tabs) {
+          let tab = reusable.shift() ?? null;
+          if (!tab) {
+            const page = await context.newPage();
+            tab = await this.attachPageInternal(page, false);
+          }
+          if (!tab) continue;
+          opened.push(tab);
+          navigations.push(
+            tab.page
+              .goto(savedTab.url, { waitUntil: "commit", timeout: 15_000 })
+              .then(() => undefined)
+              .catch(() => {
+                this.logger.warn("tab_restore_failed");
+              }),
+          );
+        }
+        await Promise.allSettled(navigations);
+        const active = opened[Math.min(savedTabs.activeIndex, opened.length - 1)];
+        if (active) await this.activateTabInternal(active.id);
+        this.suppressStartUrlForNextLaunch = true;
+      } finally {
+        // Restoration is complete before the page event handler is installed.
+      }
+    } else if (restoredByChromium) {
+      this.suppressStartUrlForNextLaunch = true;
+    }
     if (this.tabs.size === 0) {
       const page = await context.newPage();
       await this.attachPageInternal(page, true);
@@ -708,6 +785,12 @@ export class BrowserManager {
       const first = Array.from(this.tabs.values())[0];
       if (first) await this.activateTabInternal(first.id);
     }
+    context.on("page", (page) => {
+      if (this.context !== context) return;
+      void this.enqueueMutation(() => this.attachPageInternal(page, true)).catch(() => undefined);
+    });
+    this.tabsPersistenceReady = true;
+    this.schedulePersistTabs();
     this.startTitlePolling();
   }
 
@@ -720,7 +803,10 @@ export class BrowserManager {
   private handleContextClosedUnexpectedly(context: BrowserContext): void {
     if (this.disposing || this.context !== context) return;
     this.logger.error("browser_crashed");
+    void this.persistTabsNow();
     this.context = null;
+    this.tabsPersistenceReady = false;
+    this.cancelTabPersistence();
     this.browserStartedAt = null;
     this.stopTitlePolling();
     this.cancelIdleSuspend();
@@ -780,6 +866,7 @@ export class BrowserManager {
         }),
       );
       if (changed) this.scheduleEmitTabs();
+      if (changed) this.schedulePersistTabs();
     } finally {
       this.titlePollBusy = false;
     }
@@ -821,6 +908,7 @@ export class BrowserManager {
       if (frame === page.mainFrame()) {
         tab.url = clampString(page.url(), 4096);
         this.scheduleEmitTabs();
+        this.schedulePersistTabs();
       }
     });
     page.on("close", () => {
@@ -845,6 +933,7 @@ export class BrowserManager {
       this.scheduleEmitTabs();
     }
     void this.refreshTabsMetadata();
+    this.schedulePersistTabs();
     return tab;
   }
 
@@ -885,6 +974,7 @@ export class BrowserManager {
       // A tab may be closing.
     }
     this.emitTabs();
+    this.schedulePersistTabs();
     this.logger.debug("tab_activate_emitted");
     if (this.client?.ready) {
       await this.startScreencastInternal(tab);
@@ -927,6 +1017,7 @@ export class BrowserManager {
       }
     }
     this.emitTabs();
+    this.schedulePersistTabs();
   }
 
   private emitTabs(): void {
@@ -981,7 +1072,7 @@ export class BrowserManager {
   }
 
   private async startScreencastInternal(tab: TabState): Promise<void> {
-    if (!this.client?.ready || this.activeTabId !== tab.id || tab.removed) return;
+    if (!this.client?.ready || this.client.hidden || this.activeTabId !== tab.id || tab.removed) return;
     if (tab.screencastActive) return;
     const preset = STREAM_PRESETS[this.client.quality];
     try {
@@ -1016,7 +1107,7 @@ export class BrowserManager {
 
   private async sendScreenshotInternal(tab: TabState): Promise<void> {
     const session = this.client;
-    if (!session?.ready || tab.removed) return;
+    if (!session?.ready || session.hidden || tab.removed) return;
     try {
       const preset = STREAM_PRESETS[session.quality];
       const result = await tab.cdp.send("Page.captureScreenshot", {
@@ -1053,7 +1144,13 @@ export class BrowserManager {
       return;
     }
     const session = this.client;
-    if (!session?.ready || !tab.screencastActive || tab.removed || this.activeTabId !== tab.id) {
+    if (
+      !session?.ready ||
+      session.hidden ||
+      !tab.screencastActive ||
+      tab.removed ||
+      this.activeTabId !== tab.id
+    ) {
       return;
     }
     const now = Date.now();
@@ -1282,6 +1379,20 @@ export class BrowserManager {
           if (!tab) return;
           await this.stopScreencastInternal(tab);
           await this.startScreencastInternal(tab);
+        });
+        return;
+      }
+      case "visibility": {
+        session.hidden = message.hidden;
+        await this.enqueueMutation(async () => {
+          const tab = this.activeTabInternal();
+          if (!tab) return;
+          if (session.hidden) {
+            await this.stopScreencastInternal(tab);
+          } else {
+            await this.startScreencastInternal(tab);
+            await this.sendScreenshotInternal(tab);
+          }
         });
         return;
       }
@@ -1616,6 +1727,9 @@ export class BrowserManager {
       if (wipe) await this.wipeProfile();
       return;
     }
+    if (!wipe) await this.persistTabsNow();
+    this.tabsPersistenceReady = false;
+    this.cancelTabPersistence();
     this.disposing = true;
     this.context = null;
     this.stopTitlePolling();

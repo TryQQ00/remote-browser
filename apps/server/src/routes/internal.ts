@@ -6,6 +6,7 @@ import { HttpError } from "../errors.js";
 import { contentDisposition, toFileInfo } from "../files.js";
 import { constantTimeEqual } from "../security.js";
 import type { Store, UserRecord, WorkspaceRecord } from "../store.js";
+import { deriveAgentInternalSecret } from "../agentSecrets.js";
 
 function headerValue(request: FastifyRequest, name: string): string | null {
   const value = request.headers[name];
@@ -17,17 +18,21 @@ function authenticateInternal(
   request: FastifyRequest,
   ctx: AppContext,
 ): { workspace: WorkspaceRecord; user: UserRecord } {
-  const secret = headerValue(request, "x-internal-secret");
-  if (!secret || !constantTimeEqual(secret, ctx.config.internalApiSecret)) {
-    throw new HttpError(401, "internal_unauthorized", "Внутренний запрос не авторизован");
-  }
   const workspaceId = headerValue(request, "x-workspace-id");
   const workspaceToken = headerValue(request, "x-workspace-token");
   if (!workspaceId || !workspaceToken) {
     throw new HttpError(401, "internal_unauthorized", "Внутренний запрос не авторизован");
   }
   const workspace = ctx.store.getWorkspaceById(workspaceId);
-  if (!workspace || !ctx.workspaces.verifyToken(workspace.id, workspaceToken)) {
+  if (!workspace) {
+    throw new HttpError(401, "internal_unauthorized", "Внутренний запрос не авторизован");
+  }
+  const expectedSecret = deriveAgentInternalSecret(ctx.config.internalApiSecret, workspace.slot_id);
+  const secret = headerValue(request, "x-internal-secret");
+  if (!secret || !constantTimeEqual(secret, expectedSecret)) {
+    throw new HttpError(401, "internal_unauthorized", "Внутренний запрос не авторизован");
+  }
+  if (!ctx.workspaces.verifyToken(workspace.id, workspaceToken)) {
     throw new HttpError(403, "internal_forbidden", "Внутренний запрос запрещён");
   }
   const user = ctx.store.findUserById(workspace.user_id);

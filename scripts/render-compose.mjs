@@ -56,12 +56,12 @@ const browserServices = slotIds
       AGENT_ID: slot-${number}
       AGENT_HOST: 0.0.0.0
       AGENT_PORT: "7001"
-      AGENT_SHARED_SECRET: \${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
-      INTERNAL_API_SECRET: \${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
+      AGENT_MASTER_SHARED_SECRET: \${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
+      AGENT_MASTER_INTERNAL_SECRET: \${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
       APP_INTERNAL_URL: http://app:3000
       PROFILE_DIR: /profile
       EGRESS_PROXY: http://egress-proxy:3128
-      IDLE_SUSPEND_MINUTES: \${IDLE_SUSPEND_MINUTES:-30}
+      IDLE_UNLOAD_MINUTES: \${IDLE_UNLOAD_MINUTES:-120}
       MAX_FILE_BYTES: \${MAX_UPLOAD_BYTES:-104857600}
       LOG_LEVEL: \${LOG_LEVEL:-info}
       BROWSER_LOCALE: \${BROWSER_LOCALE:-}
@@ -98,6 +98,7 @@ const browserServices = slotIds
       - ALL
     security_opt:
       - no-new-privileges:true
+      - seccomp=./deploy/docker/chromium-seccomp.json
     logging: *default-logging`,
   )
   .join("\n\n");
@@ -152,7 +153,9 @@ services:
       START_URL: \${START_URL:-https://example.com/}
       MAX_UPLOAD_BYTES: \${MAX_UPLOAD_BYTES:-104857600}
       USER_QUOTA_BYTES: \${USER_QUOTA_BYTES:-524288000}
+      SHARED_QUOTA_BYTES: \${SHARED_QUOTA_BYTES:-1073741824}
       FILE_RETENTION_DAYS: \${FILE_RETENTION_DAYS:-7}
+      SHARED_FILE_RETENTION_DAYS: \${SHARED_FILE_RETENTION_DAYS:-365}
       LOGIN_WINDOW_MINUTES: \${LOGIN_WINDOW_MINUTES:-10}
       LOGIN_MAX_FAILURES: \${LOGIN_MAX_FAILURES:-5}
       LOGIN_LOCK_MINUTES: \${LOGIN_LOCK_MINUTES:-15}

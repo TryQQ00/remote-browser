@@ -20,9 +20,19 @@ import {
 } from "../utils";
 
 function slotState(slot: AgentSlotStatus): { label: string; tone: string } {
-  if (!slot.reachable) return { label: "Недоступен", tone: "error" };
-  if (!slot.running) return { label: "Остановлен", tone: "muted" };
-  return slot.idle ? { label: "Ожидает", tone: "warning" } : { label: "Работает", tone: "ok" };
+  if (slot.workspaceStatus === "occupied") return { label: "Занято", tone: "ok" };
+  if (slot.workspaceStatus === "requires_reauth") {
+    return { label: "Требует повторной авторизации", tone: "warning" };
+  }
+  if (slot.assignment?.kind === "preparation") return { label: "Подготовка", tone: "warning" };
+  if (slot.workspaceStatus === "ready") return { label: "Готово", tone: "ok" };
+  return { label: "Не настроено", tone: "muted" };
+}
+
+function agentState(slot: AgentSlotStatus): string {
+  if (!slot.reachable) return "агент недоступен";
+  if (!slot.running) return "браузер выгружен";
+  return slot.idle ? "ожидает клиента" : "браузер запущен";
 }
 
 export function AdminStatusPage() {
@@ -271,8 +281,21 @@ export function AdminStatusPage() {
                           <td>
                             {slot.assignment ? (
                               <>
-                                <span className="user-name">{slot.assignment.displayName}</span>
-                                <span className="user-login">@{slot.assignment.username}</span>
+                                {slot.assignment.kind === "preparation" ? (
+                                  <>
+                                    <span className="user-name">
+                                      {slot.assignment.preparedFor?.displayName ?? "Подготовка"}
+                                    </span>
+                                    <span className="user-login">
+                                      готовит @{slot.assignment.username}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className="user-name">{slot.assignment.displayName}</span>
+                                    <span className="user-login">@{slot.assignment.username}</span>
+                                  </>
+                                )}
                               </>
                             ) : (
                               <span className="muted">Свободен</span>
@@ -283,6 +306,7 @@ export function AdminStatusPage() {
                               <span className="status-dot" aria-hidden="true" />
                               {state.label}
                             </span>
+                            <span className="cell-sub">{agentState(slot)}</span>
                           </td>
                           <td>
                             {slot.memoryBytes !== null ? formatBytes(slot.memoryBytes) : "—"}

@@ -30,12 +30,15 @@ COPY --from=build /repo/packages/protocol/package.json ./packages/protocol/packa
 COPY --from=build /repo/packages/protocol/dist ./packages/protocol/dist
 COPY --from=build /repo/services/browser-agent/package.json ./services/browser-agent/package.json
 COPY --from=build /repo/services/browser-agent/dist ./services/browser-agent/dist
+COPY --from=build /repo/deploy/docker/browser-agent-entrypoint.sh /usr/local/bin/browser-agent-entrypoint
 
 RUN mkdir -p /profile \
+    && chmod 0755 /usr/local/bin/browser-agent-entrypoint \
     && chown -R pwuser:pwuser /profile /app
 
 USER pwuser
 
 EXPOSE 7001
 
+ENTRYPOINT ["/usr/local/bin/browser-agent-entrypoint"]
 CMD ["node", "services/browser-agent/dist/index.js"]

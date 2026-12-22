@@ -7,6 +7,7 @@ import { AdminUsersPage } from "./pages/AdminUsersPage";
 import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MagicLoginPage } from "./pages/MagicLoginPage";
+import { PrepareWorkspacePage } from "./pages/PrepareWorkspacePage";
 import { WorkspacePage } from "./pages/WorkspacePage";
 
 function RequireUser({
@@ -81,6 +82,14 @@ export function App() {
           element={
             <RequireAdmin>
               <AdminStatusPage />
+            </RequireAdmin>
+          }
+        />
+        <Route
+          path="/admin/prepare/:slotId"
+          element={
+            <RequireAdmin>
+              <PrepareWorkspacePage />
             </RequireAdmin>
           }
         />
