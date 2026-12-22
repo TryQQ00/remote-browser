@@ -5,6 +5,7 @@ dist/
 .env.*
 !.env.example
 .local-test/
+.secrets/
 .research/
 apps/**/vite.config.js
 apps/**/vite.config.d.ts

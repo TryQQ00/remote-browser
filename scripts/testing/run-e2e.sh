@@ -33,14 +33,20 @@ for _ in $(seq 1 180); do
 done
 curl -fsS "$health_url" >/dev/null
 
-# The browser entrypoint must leave PID 1 with derived secrets only. A Docker
-# init process would keep the master env in its /proc/1/environ for the same
-# user.
+# Browser containers receive only their derived slot pair. Deployment masters
+# must never appear in the container environment, including Docker init/PID 1
+# and any process started by a healthcheck or docker exec.
 "${COMPOSE[@]}" exec -T browser-1 sh -c '
   if tr "\0" "\n" < /proc/1/environ | grep -q "^AGENT_MASTER_"; then
     echo "browser PID 1 retained master secrets" >&2
     exit 1
   fi
+  for name in AGENT_SHARED_SECRET INTERNAL_API_SECRET; do
+    if ! tr "\0" "\n" < /proc/1/environ | grep -q "^${name}="; then
+      echo "browser PID 1 is missing ${name}" >&2
+      exit 1
+    fi
+  done
 '
 
 printf '%s' "$ADMIN_TEMP_PASSWORD" | "${COMPOSE[@]}" exec -T app \

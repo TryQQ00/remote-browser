@@ -37,10 +37,11 @@ docker compose exec -T app rm -f "/app/data/${tmp_name}"
 
 gzip -9 -- "${gzip_path}"
 
-tar -czf "backups/config-${stamp}.tar.gz" \
-  .env \
-  docker-compose.yml \
-  deploy
+config_items=(.env docker-compose.yml deploy)
+if [[ -d .secrets ]]; then
+  config_items+=(.secrets)
+fi
+tar -czf "backups/config-${stamp}.tar.gz" "${config_items[@]}"
 
 docker compose exec -T app sh -c '
   set -eu

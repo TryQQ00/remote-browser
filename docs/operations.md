@@ -129,7 +129,7 @@ sudo ls -lah /opt/remote-browser/backups
 - `db-*.sqlite.gz` — согласованный снимок SQLite;
 - `files-*.tar.gz` — содержимое `/app/data/files` (личные файлы) и
   `/app/data/shared-files` (общая папка документов); metadata — в БД;
-- `config-*.tar.gz` — `.env`, `docker-compose.yml`, каталог `deploy/`;
+- `config-*.tar.gz` — `.env`, `.secrets/`, `docker-compose.yml`, каталог `deploy/`;
 - через 14 дней (`KEEP_DAYS`) старые файлы удаляются.
 
 Важно:
@@ -144,7 +144,7 @@ sudo ls -lah /opt/remote-browser/backups
   восстановлении, как правило, не нужны; пользователи войдут заново;
 - TLS-сертификаты Let's Encrypt не входят в архив конфигурации, но легко
   перевыпускаются; храните их отдельно, если это требуется регламентом;
-- архивы конфигурации содержат `.env` и секреты. Копируйте их только в зашифрованном
+- архивы конфигурации содержат `.env`, `.secrets` и master-секреты. Копируйте их только в зашифрованном
   виде и не кладите в публичные/общие хранилища.
 
 Тест восстановления на стенде/копии обязателен. Пример:
@@ -252,8 +252,10 @@ OOM-kill (`docker inspect`), рост load average на VPS, заполнени�
    остановите стек (`docker compose down`, без `-v` до выяснения), проверьте
    автозапуск/SSH-ключи/задачи cron.
 4. **Ротация секретов:** замените `AGENT_SHARED_SECRET`, `INTERNAL_API_SECRET` и
-   `BOT_INTERNAL_SECRET` в `.env`, перезапустите app, bot и browser-контейнеры;
-   браузерные контейнеры заново вычислят производные секреты своих слотов;
+   `BOT_INTERNAL_SECRET` в `.env`, выполните `scripts/render-slot-secrets.sh` и
+   перезапустите app, bot и browser-контейнеры; скрипт пересчитает производные
+   секреты слотов. После смены мастеров вручную пересоздайте браузерные контейнеры,
+   чтобы они подхватили новые env-файлы;
    при необходимости перевыпустите Telegram Bot Token через @BotFather и обновите
    `TELEGRAM_BOT_TOKEN`. Ротируйте пароли администраторов и сертификаты.
 5. **Обновление.** Обновите образы/зависимости/систему, исправьте причину.
@@ -272,6 +274,7 @@ cd /opt/remote-browser
 sudo nano .env
 # заменить AGENT_SHARED_SECRET, INTERNAL_API_SECRET и BOT_INTERNAL_SECRET:
 # openssl rand -hex 32; обновить TELEGRAM_BOT_TOKEN, если он ротируется
+sudo bash scripts/render-slot-secrets.sh
 sudo docker compose up -d
 ```
 

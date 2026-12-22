@@ -50,15 +50,14 @@ const browserServices = slotIds
       dockerfile: deploy/docker/browser-agent.Dockerfile
     image: remote-browser-agent:\${IMAGE_TAG:-local}
     restart: unless-stopped
-    # Deliberately no Docker init: the entrypoint must be PID 1 after exec so
-    # no parent process retains the deployment-wide secret env.
+    init: true
+    env_file:
+      - ./.secrets/agent-slot-${number}.env
     environment:
       NODE_ENV: production
       AGENT_ID: slot-${number}
       AGENT_HOST: 0.0.0.0
       AGENT_PORT: "7001"
-      AGENT_MASTER_SHARED_SECRET: \${AGENT_SHARED_SECRET:?set AGENT_SHARED_SECRET in .env}
-      AGENT_MASTER_INTERNAL_SECRET: \${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET in .env}
       APP_INTERNAL_URL: http://app:3000
       PROFILE_DIR: /profile
       EGRESS_PROXY: http://egress-proxy:3128

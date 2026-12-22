@@ -59,10 +59,10 @@ npm test
   `deploy/docker/chromium-seccomp.json`. Playwright 1.66 с `chromiumSandbox: true`
   успешно открывает `about:blank` (`SANDBOX_OK`); прямой Chromium с тем же профилем
   возвращает DOM. Флаги `--no-sandbox`/`--disable-setuid-sandbox` в агенте удалены;
-- в контейнере агента после entrypoint присутствуют только производные
-  `AGENT_SHARED_SECRET`/`INTERNAL_API_SECRET`; master-переменные удалены из окружения.
-  E2E-runner дополнительно проверяет, что master-переменные отсутствуют и в
-  `/proc/1/environ` (browser-контейнеры не используют Docker `init`);
+- в контейнере агента присутствуют только производные
+  `AGENT_SHARED_SECRET`/`INTERNAL_API_SECRET` из per-slot `env_file`; master-переменные
+  не входят в окружение контейнера/PID 1. E2E-runner проверяет отсутствие
+  `AGENT_MASTER_*` в `/proc/1/environ` и наличие производной пары;
 - `docker compose -f docker-compose.e2e.yml` поднимает app, один browser-слот,
   egress-proxy и синтетический `page.test` с тестовым Squid-конфигом;
 - `scripts/testing/e2e.mjs` (Playwright) прошёл полный сценарий:

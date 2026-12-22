@@ -1,22 +1,11 @@
 #!/bin/sh
 set -eu
 
-# The deployment-wide masters are only used to derive this slot's credentials.
-# After deriving, exec Node with the masters removed from the process
-# environment so a compromised browser cannot read the masters and impersonate
-# another slot.
-if [ -z "${AGENT_ID:-}" ]; then
-  echo "AGENT_ID is required" >&2
+# The per-slot secret pair is generated on the host from the deployment masters
+# by scripts/render-slot-secrets.sh and injected through a dedicated env_file.
+# The browser container never receives the deployment-wide masters.
+if [ -z "${AGENT_SHARED_SECRET:-}" ] || [ -z "${INTERNAL_API_SECRET:-}" ]; then
+  echo "Per-slot AGENT_SHARED_SECRET and INTERNAL_API_SECRET are required" >&2
   exit 1
 fi
-if [ -z "${AGENT_MASTER_SHARED_SECRET:-}" ] || [ -z "${AGENT_MASTER_INTERNAL_SECRET:-}" ]; then
-  echo "AGENT_MASTER_SHARED_SECRET and AGENT_MASTER_INTERNAL_SECRET are required" >&2
-  exit 1
-fi
-
-AGENT_SHARED_SECRET="$(node -e 'const c=require("node:crypto"); process.stdout.write(c.createHmac("sha256", process.env.AGENT_MASTER_SHARED_SECRET).update("agent-shared:"+process.env.AGENT_ID).digest("hex"))')"
-INTERNAL_API_SECRET="$(node -e 'const c=require("node:crypto"); process.stdout.write(c.createHmac("sha256", process.env.AGENT_MASTER_INTERNAL_SECRET).update("agent-internal:"+process.env.AGENT_ID).digest("hex"))')"
-export AGENT_SHARED_SECRET INTERNAL_API_SECRET
-unset AGENT_MASTER_SHARED_SECRET AGENT_MASTER_INTERNAL_SECRET
-
 exec "$@"

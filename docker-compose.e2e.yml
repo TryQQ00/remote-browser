@@ -82,13 +82,14 @@ services:
       dockerfile: deploy/docker/browser-agent.Dockerfile
     image: remote-browser-agent:e2e
     restart: unless-stopped
+    init: true
     environment:
       NODE_ENV: production
       AGENT_ID: slot-1
       AGENT_HOST: 0.0.0.0
       AGENT_PORT: "7001"
-      AGENT_MASTER_SHARED_SECRET: "e2e-agent-shared-secret-0123456789abcdef"
-      AGENT_MASTER_INTERNAL_SECRET: "e2e-internal-api-secret-0123456789abcdef"
+      AGENT_SHARED_SECRET: "7e4538fa6da72f09d55202b4bf360860914432fe202d1fefdd0f3e0f7b559e6c"
+      INTERNAL_API_SECRET: "c361a2aad1f4d8ca350410ded9a967ef88e3a367d62251b8e71ee631d4db0bb0"
       APP_INTERNAL_URL: http://app:3000
       PROFILE_DIR: /profile
       EGRESS_PROXY: http://egress-proxy:3128
