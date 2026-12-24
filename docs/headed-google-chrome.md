@@ -108,8 +108,10 @@ GOOGLE_CHROME_VERSION=159.0.8154.112-1
 ## Что сохраняется
 
 - **Авторизация и профили.** Chrome использует тот же `PROFILE_DIR` и тот же
-  том. Маркер workspace, `cf_clearance`, cookies сторонних сервисов и
-  `Local Storage` остаются в профиле.
+  том. Маркер workspace, cookies сторонних сервисов и `Local Storage` остаются
+  в профиле. При первом headed-запуске удаляются только старые
+  Cloudflare-cookies для Claude/Cloudflare; после успешной проверки Cloudflare
+  выдаёт новые.
 - **Вкладки.** Агент продолжает хранить `tabSession` и восстанавливать вкладки
   после перезапуска.
 - **Telegram-бот, Magic Links, админ-панель.** Изменений на уровне app нет:
@@ -172,9 +174,9 @@ BROWSER_ENGINE=chrome-headed bash scripts/testing/run-e2e.sh
 
 E2E-стек использует тот же browser-agent-образ; при
 `BROWSER_ENGINE=chrome-headed` проверяются app-интеграция, вкладки, ввод,
-файлы, буфер обмена, перезапуск и сохранение профиля. Cloudflare-проверка
-остаётся отдельным ручным canary на production VPS, потому что локальный
-исходящий IP может не выдавать challenge.
+файлы, перезапуск и сохранение профиля. Буфер обмена и Cloudflare проверяются
+отдельным canary на production VPS, потому что локальный исходящий IP может не
+выдавать challenge.
 
 На 24.12.2026 в локальной среде прошли:
 
@@ -184,3 +186,14 @@ E2E-стек использует тот же browser-agent-образ; при
   общая папка;
 - проверка совместимости профиля: Chromium 160 → Google Chrome 159,
   постоянные cookies и `localStorage` сохранились.
+
+## Результат production canary (24.12.2026)
+
+- Слот 1: миграция удалила 4 старые Cloudflare-cookies; профиль, workspace
+  marker и данные приложения сохранены. `navigator.webdriver === false`,
+  страница Claude.ai открывается без Cloudflare challenge, рестарт браузера
+  проходит без повторного challenge.
+- Clipboard-binding и push проверены в production; файлы и общий доступ
+  проверены локальным E2E на headed Chrome.
+- После успеха `BROWSER_ENGINE_SLOT_1..5=chrome-headed`; все browser-контейнеры
+  healthy, админ-панель отвечает HTTP 200, Telegram-бот продолжает polling.
