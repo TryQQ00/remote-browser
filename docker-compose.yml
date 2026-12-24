@@ -131,6 +131,8 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/browser-agent.Dockerfile
+      args:
+        GOOGLE_CHROME_VERSION: ${GOOGLE_CHROME_VERSION:-159.0.8154.112-1}
     image: remote-browser-agent:${IMAGE_TAG:-local}
     restart: unless-stopped
     init: true
@@ -147,6 +149,8 @@ services:
       IDLE_UNLOAD_MINUTES: ${IDLE_UNLOAD_MINUTES:-120}
       MAX_FILE_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      BROWSER_ENGINE: ${BROWSER_ENGINE_SLOT_1:-${BROWSER_ENGINE:-chromium}}
+      BROWSER_EXECUTABLE_PATH: ${BROWSER_EXECUTABLE_PATH:-}
       BROWSER_LOCALE: ${BROWSER_LOCALE:-}
       BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
     volumes:
@@ -188,6 +192,8 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/browser-agent.Dockerfile
+      args:
+        GOOGLE_CHROME_VERSION: ${GOOGLE_CHROME_VERSION:-159.0.8154.112-1}
     image: remote-browser-agent:${IMAGE_TAG:-local}
     restart: unless-stopped
     init: true
@@ -204,6 +210,8 @@ services:
       IDLE_UNLOAD_MINUTES: ${IDLE_UNLOAD_MINUTES:-120}
       MAX_FILE_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      BROWSER_ENGINE: ${BROWSER_ENGINE_SLOT_2:-${BROWSER_ENGINE:-chromium}}
+      BROWSER_EXECUTABLE_PATH: ${BROWSER_EXECUTABLE_PATH:-}
       BROWSER_LOCALE: ${BROWSER_LOCALE:-}
       BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
     volumes:
@@ -245,6 +253,8 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/browser-agent.Dockerfile
+      args:
+        GOOGLE_CHROME_VERSION: ${GOOGLE_CHROME_VERSION:-159.0.8154.112-1}
     image: remote-browser-agent:${IMAGE_TAG:-local}
     restart: unless-stopped
     init: true
@@ -261,6 +271,8 @@ services:
       IDLE_UNLOAD_MINUTES: ${IDLE_UNLOAD_MINUTES:-120}
       MAX_FILE_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      BROWSER_ENGINE: ${BROWSER_ENGINE_SLOT_3:-${BROWSER_ENGINE:-chromium}}
+      BROWSER_EXECUTABLE_PATH: ${BROWSER_EXECUTABLE_PATH:-}
       BROWSER_LOCALE: ${BROWSER_LOCALE:-}
       BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
     volumes:
@@ -302,6 +314,8 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/browser-agent.Dockerfile
+      args:
+        GOOGLE_CHROME_VERSION: ${GOOGLE_CHROME_VERSION:-159.0.8154.112-1}
     image: remote-browser-agent:${IMAGE_TAG:-local}
     restart: unless-stopped
     init: true
@@ -318,6 +332,8 @@ services:
       IDLE_UNLOAD_MINUTES: ${IDLE_UNLOAD_MINUTES:-120}
       MAX_FILE_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      BROWSER_ENGINE: ${BROWSER_ENGINE_SLOT_4:-${BROWSER_ENGINE:-chromium}}
+      BROWSER_EXECUTABLE_PATH: ${BROWSER_EXECUTABLE_PATH:-}
       BROWSER_LOCALE: ${BROWSER_LOCALE:-}
       BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
     volumes:
@@ -359,6 +375,8 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/browser-agent.Dockerfile
+      args:
+        GOOGLE_CHROME_VERSION: ${GOOGLE_CHROME_VERSION:-159.0.8154.112-1}
     image: remote-browser-agent:${IMAGE_TAG:-local}
     restart: unless-stopped
     init: true
@@ -375,6 +393,8 @@ services:
       IDLE_UNLOAD_MINUTES: ${IDLE_UNLOAD_MINUTES:-120}
       MAX_FILE_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      BROWSER_ENGINE: ${BROWSER_ENGINE_SLOT_5:-${BROWSER_ENGINE:-chromium}}
+      BROWSER_EXECUTABLE_PATH: ${BROWSER_EXECUTABLE_PATH:-}
       BROWSER_LOCALE: ${BROWSER_LOCALE:-}
       BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
     volumes:

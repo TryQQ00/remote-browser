@@ -19,3 +19,25 @@ describe("browser unload configuration", () => {
     assert.equal(legacy.idleUnloadMs, 45 * 60_000);
   });
 });
+
+describe("browser engine configuration", () => {
+  test("defaults to the existing headless Chromium engine", () => {
+    const config = loadAgentConfig(base);
+    assert.equal(config.browserEngine, "chromium");
+    assert.equal(config.browserExecutablePath, undefined);
+  });
+
+  test("accepts the headed Google Chrome engine and executable override", () => {
+    const config = loadAgentConfig({
+      ...base,
+      BROWSER_ENGINE: "chrome-headed",
+      BROWSER_EXECUTABLE_PATH: "/usr/bin/google-chrome-stable",
+    });
+    assert.equal(config.browserEngine, "chrome-headed");
+    assert.equal(config.browserExecutablePath, "/usr/bin/google-chrome-stable");
+  });
+
+  test("rejects an unknown engine", () => {
+    assert.throws(() => loadAgentConfig({ ...base, BROWSER_ENGINE: "chromium-headless" }));
+  });
+});

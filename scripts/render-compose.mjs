@@ -48,6 +48,8 @@ const browserServices = slotIds
     build:
       context: .
       dockerfile: deploy/docker/browser-agent.Dockerfile
+      args:
+        GOOGLE_CHROME_VERSION: \${GOOGLE_CHROME_VERSION:-159.0.8154.112-1}
     image: remote-browser-agent:\${IMAGE_TAG:-local}
     restart: unless-stopped
     init: true
@@ -64,6 +66,8 @@ const browserServices = slotIds
       IDLE_UNLOAD_MINUTES: \${IDLE_UNLOAD_MINUTES:-120}
       MAX_FILE_BYTES: \${MAX_UPLOAD_BYTES:-104857600}
       LOG_LEVEL: \${LOG_LEVEL:-info}
+      BROWSER_ENGINE: \${BROWSER_ENGINE_SLOT_${number}:-\${BROWSER_ENGINE:-chromium}}
+      BROWSER_EXECUTABLE_PATH: \${BROWSER_EXECUTABLE_PATH:-}
       BROWSER_LOCALE: \${BROWSER_LOCALE:-}
       BROWSER_TIMEZONE: \${BROWSER_TIMEZONE:-}
     volumes:

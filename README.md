@@ -13,6 +13,11 @@
 > Реальный Telegram deep-link с сотрудником, нагрузочный тест на production-хосте,
 > offsite-копия бэкапов и SSH-hardening остаются операционными шагами.
 
+> **Экспериментальный headed-режим Google Chrome** для проблемы Cloudflare
+> challenge на `claude.ai` описан в [docs/headed-google-chrome.md](docs/headed-google-chrome.md).
+> Он выключен по умолчанию (`BROWSER_ENGINE=chromium`); production-поведение
+> не меняется.
+
 ![Рабочее место](docs/images/workspace.png)
 
 ## Возможности

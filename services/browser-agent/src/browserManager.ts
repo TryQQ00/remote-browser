@@ -29,6 +29,12 @@ import {
 } from "@rb/protocol";
 import type { AgentConfig } from "./config.js";
 import type { AgentLogger } from "./logger.js";
+import {
+  buildExternalChromeArgs,
+  launchExternalChrome,
+  stopExternalChrome,
+  type ExternalChromeHandle,
+} from "./externalChrome.js";
 import { findBrowserPid, ResourceSampler } from "./metrics.js";
 import {
   buildTabSession,
@@ -250,6 +256,7 @@ export interface AgentStatusPayload {
 
 export class BrowserManager {
   private context: BrowserContext | null = null;
+  private externalChrome: ExternalChromeHandle | null = null;
   private tabs = new Map<string, TabState>();
   private tabsByPage = new Map<Page, TabState>();
   private activeTabId: string | null = null;
@@ -661,6 +668,11 @@ export class BrowserManager {
 
   private async launchBrowserInternal(): Promise<void> {
     if (this.context) return;
+    if (this.externalChrome) {
+      const stale = this.externalChrome;
+      this.externalChrome = null;
+      await stopExternalChrome(stale).catch(() => undefined);
+    }
     this.tabsPersistenceReady = false;
     this.suppressStartUrlForNextLaunch = false;
     await fsp.mkdir(this.config.profileDir, { recursive: true, mode: 0o700 });
@@ -697,18 +709,40 @@ export class BrowserManager {
       LANG: process.env.LANG ?? "C.UTF-8",
       TMPDIR: os.tmpdir(),
     };
+    const externalEnv: Record<string, string> = { ...browserEnv };
+    if (process.env.DISPLAY) externalEnv.DISPLAY = process.env.DISPLAY;
+    if (process.env.XDG_RUNTIME_DIR) externalEnv.XDG_RUNTIME_DIR = process.env.XDG_RUNTIME_DIR;
+    if (process.env.BROWSER_TIMEZONE) externalEnv.TZ = process.env.BROWSER_TIMEZONE;
     let context: BrowserContext;
+    let externalChrome: ExternalChromeHandle | null = null;
     try {
-      context = await chromium.launchPersistentContext(this.config.profileDir, {
-        headless: true,
-        viewport: null,
-        acceptDownloads: true,
-        chromiumSandbox: true,
-        args,
-        env: browserEnv,
-        ...(process.env.BROWSER_TIMEZONE ? { timezoneId: process.env.BROWSER_TIMEZONE } : {}),
-        ...(process.env.BROWSER_LOCALE ? { locale: process.env.BROWSER_LOCALE } : {}),
-      });
+      if (this.config.browserEngine === "chrome-headed") {
+        if (!process.env.DISPLAY) {
+          throw new Error("DISPLAY is required for BROWSER_ENGINE=chrome-headed");
+        }
+        externalChrome = await launchExternalChrome({
+          executablePath: this.config.browserExecutablePath ?? "/usr/bin/google-chrome-stable",
+          profileDir: this.config.profileDir,
+          args: buildExternalChromeArgs({
+            egressProxy: this.config.egressProxy,
+            locale: process.env.BROWSER_LOCALE,
+          }),
+          env: externalEnv,
+          startupTimeoutMs: 30_000,
+        });
+        context = externalChrome.context;
+      } else {
+        context = await chromium.launchPersistentContext(this.config.profileDir, {
+          headless: true,
+          viewport: null,
+          acceptDownloads: true,
+          chromiumSandbox: true,
+          args,
+          env: browserEnv,
+          ...(process.env.BROWSER_TIMEZONE ? { timezoneId: process.env.BROWSER_TIMEZONE } : {}),
+          ...(process.env.BROWSER_LOCALE ? { locale: process.env.BROWSER_LOCALE } : {}),
+        });
+      }
     } catch (launchError) {
       this.logger.debug("browser_launch_error", {
         name: launchError instanceof Error ? launchError.name : "unknown",
@@ -720,16 +754,23 @@ export class BrowserManager {
     }
 
     this.context = context;
+    this.externalChrome = externalChrome;
     this.browserStartedAt = new Date();
     this.lastError = null;
     this.viewport = normalizeViewport(this.viewport.width, this.viewport.height);
-    this.logger.info("browser_launched");
+    this.logger.info("browser_launched", { engine: this.config.browserEngine });
 
     context.on("close", () => {
       if (this.context === context) {
         this.handleContextClosedUnexpectedly(context);
       }
     });
+    if (externalChrome) {
+      externalChrome.process.once("exit", () => {
+        if (this.disposing || this.context !== context) return;
+        this.handleContextClosedUnexpectedly(context);
+      });
+    }
     try {
       await context.grantPermissions(["clipboard-write"]);
     } catch {
@@ -804,6 +845,11 @@ export class BrowserManager {
     if (this.disposing || this.context !== context) return;
     this.logger.error("browser_crashed");
     void this.persistTabsNow();
+    const external = this.externalChrome;
+    this.externalChrome = null;
+    if (external) {
+      void stopExternalChrome(external).catch(() => undefined);
+    }
     this.context = null;
     this.tabsPersistenceReady = false;
     this.cancelTabPersistence();
@@ -1723,7 +1769,8 @@ export class BrowserManager {
 
   private async disposeBrowserInternal(wipe: boolean): Promise<void> {
     const context = this.context;
-    if (!context) {
+    const external = this.externalChrome;
+    if (!context && !external) {
       if (wipe) await this.wipeProfile();
       return;
     }
@@ -1732,6 +1779,7 @@ export class BrowserManager {
     this.cancelTabPersistence();
     this.disposing = true;
     this.context = null;
+    this.externalChrome = null;
     this.stopTitlePolling();
     this.cancelPendingFileChoosers();
     this.tabs.clear();
@@ -1740,7 +1788,11 @@ export class BrowserManager {
     this.previousActiveTabId = null;
     this.browserStartedAt = null;
     try {
-      await context.close();
+      if (external) {
+        await stopExternalChrome(external);
+      } else if (context) {
+        await context.close();
+      }
     } catch {
       // Closing an already closed browser is harmless.
     }
@@ -1757,12 +1809,12 @@ export class BrowserManager {
       this.logger.info("control", { action });
       this.cancelIdleSuspend();
       if (action === "restart") {
-        if (this.context) {
+        if (this.context || this.externalChrome) {
           await this.enqueueMutation(() => this.disposeBrowserInternal(false));
         }
         return;
       }
-      if (this.context) {
+      if (this.context || this.externalChrome) {
         await this.enqueueMutation(() => this.disposeBrowserInternal(true));
       } else {
         await this.wipeProfile();
@@ -1805,7 +1857,7 @@ export class BrowserManager {
     this.cancelIdleSuspend();
     try {
       await this.enqueueLifecycle(async () => {
-        if (this.context) {
+        if (this.context || this.externalChrome) {
           await this.enqueueMutation(() => this.disposeBrowserInternal(false));
         }
       });

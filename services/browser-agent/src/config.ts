@@ -14,7 +14,12 @@ const rawConfigSchema = z.object({
     .string()
     .optional()
     .transform((value) => (value && value.trim() ? value.trim() : undefined)),
-  // Minutes without a connected client before Chromium is unloaded. Zero
+  BROWSER_ENGINE: z.enum(["chromium", "chrome-headed"]).default("chromium"),
+  BROWSER_EXECUTABLE_PATH: z
+    .string()
+    .optional()
+    .transform((value) => (value && value.trim() ? value.trim() : undefined)),
+  // Minutes without a connected client before the browser is unloaded. Zero
   // disables automatic unloading. Input activity is intentionally irrelevant:
   // long-running calculations keep the browser and its connection alive.
   IDLE_UNLOAD_MINUTES: z.coerce.number().min(0).max(10080).default(120),
@@ -32,6 +37,8 @@ export interface AgentConfig {
   appInternalUrl: string;
   profileDir: string;
   egressProxy: string | undefined;
+  browserEngine: "chromium" | "chrome-headed";
+  browserExecutablePath: string | undefined;
   idleUnloadMs: number | null;
   maxFileBytes: number;
   logLevel: string;
@@ -70,6 +77,8 @@ export function loadAgentConfig(env: NodeJS.ProcessEnv = process.env): AgentConf
     appInternalUrl: raw.APP_INTERNAL_URL.replace(/\/$/, ""),
     profileDir,
     egressProxy: raw.EGRESS_PROXY,
+    browserEngine: raw.BROWSER_ENGINE,
+    browserExecutablePath: raw.BROWSER_EXECUTABLE_PATH,
     idleUnloadMs: raw.IDLE_UNLOAD_MINUTES === 0 ? null : raw.IDLE_UNLOAD_MINUTES * 60_000,
     maxFileBytes: raw.MAX_FILE_BYTES,
     logLevel: raw.LOG_LEVEL,

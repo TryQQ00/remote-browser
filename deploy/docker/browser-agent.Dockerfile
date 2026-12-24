@@ -23,6 +23,19 @@ ENV NODE_ENV=production \
     HOME=/tmp \
     TMPDIR=/tmp \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
+# Optional headed mode (BROWSER_ENGINE=chrome-headed). The Chromium bundled
+# with Playwright remains the default; Google Chrome is installed alongside it
+# because Cloudflare challenges the Playwright Chromium build even when headed.
+ARG GOOGLE_CHROME_VERSION=159.0.8154.112-1
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl fluxbox x11-utils \
+    && curl -fsSL -o /tmp/google-chrome.deb \
+         "https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-stable/google-chrome-stable_${GOOGLE_CHROME_VERSION}_amd64.deb" \
+    && apt-get install -y /tmp/google-chrome.deb \
+    && rm -f /tmp/google-chrome.deb \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 
 COPY --from=build /repo/node_modules ./node_modules
