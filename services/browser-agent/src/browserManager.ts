@@ -1029,6 +1029,12 @@ export class BrowserManager {
       if (event.name !== "__rbClipboardWrite") return;
       this.handlePageClipboardWrite(page, event.payload);
     });
+    await cdp.send("Page.enable").catch(() => undefined);
+    cdp.on("Page.frameNavigated", (event) => {
+      if (event.frame.parentId) return;
+      // CDP bindings are lost when the main frame creates a new document.
+      void cdp.send("Runtime.addBinding", { name: "__rbClipboardWrite" }).catch(() => undefined);
+    });
     await cdp.send("Runtime.addBinding", { name: "__rbClipboardWrite" }).catch(() => undefined);
     await cdp
       .send("Page.addScriptToEvaluateOnNewDocument", { source: CLIPBOARD_INIT_SCRIPT })

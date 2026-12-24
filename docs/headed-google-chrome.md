@@ -92,7 +92,9 @@ GOOGLE_CHROME_VERSION=159.0.8154.112-1
   (`Runtime.addBinding` и `Page.addScriptToEvaluateOnNewDocument`). Сами
   Playwright-вызовы `context.exposeBinding()` / `context.addInitScript()` в
   Chrome 159 приводят к Cloudflare challenge даже при `webdriver=false`;
-  проверено на чистом профиле через production Squid.
+  проверено на чистом профиле через production Squid. CDP-binding
+  переустанавливается после навигации main-frame: он не сохраняется в новом
+  документе.
 - При первом запуске headed Chrome агент один раз удаляет из SQLite-базы
   профиля старые Cloudflare-cookies (`cf_clearance`, `__cf_bm`, `cf_chl_*`,
   `_cf*` для `claude.ai`/`cloudflare.com`). Cookies и данные приложения не
