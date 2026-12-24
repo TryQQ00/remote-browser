@@ -72,7 +72,12 @@ GOOGLE_CHROME_VERSION=159.0.8154.112-1
 
 - `deploy/docker/browser-agent.Dockerfile` устанавливает
   `google-chrome-stable` (по умолчанию версия `159.0.8154.112-1`), `fluxbox` и
-  `x11-utils`; Chromium Playwright остаётся в образе.
+  `x11-utils`; Chromium Playwright остаётся в образе. Из Playwright-образа
+  удалены лишние шрифтовые пакеты (`fonts-noto-color-emoji`, Thai Loma,
+  `fonts-unifont`, `fonts-wqy-zenhei`) и добавлен `fonts-dejavu-extra`:
+  production-проверка показала, что с полным Playwright-набором шрифтов
+  Cloudflare challenge возвращается даже у headed Google Chrome с
+  `webdriver=false`.
 - `deploy/docker/browser-agent-entrypoint.sh` при
   `BROWSER_ENGINE=chrome-headed` поднимает `Xvfb :99` и `fluxbox`, экспортирует
   `DISPLAY` и затем запускает агент. В обычном режиме Xvfb не стартует.

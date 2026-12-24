@@ -28,11 +28,22 @@ ENV NODE_ENV=production \
 # with Playwright remains the default; Google Chrome is installed alongside it
 # because Cloudflare challenges the Playwright Chromium build even when headed.
 ARG GOOGLE_CHROME_VERSION=159.0.8154.112-1
+# Playwright's base image installs extra fonts for cross-locale test pages.
+# On production this font set causes Cloudflare to challenge headed Chrome;
+# keeping the smaller desktop-like set matches the diagnostic image.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl fluxbox x11-utils \
     && curl -fsSL -o /tmp/google-chrome.deb \
          "https://dl.google.com/linux/chrome/deb/pool/main/g/google-chrome-stable/google-chrome-stable_${GOOGLE_CHROME_VERSION}_amd64.deb" \
     && apt-get install -y /tmp/google-chrome.deb \
+    && apt-get purge -y \
+      fonts-noto-color-emoji \
+      fonts-tlwg-loma \
+      fonts-tlwg-loma-otf \
+      fonts-unifont \
+      fonts-wqy-zenhei \
+    && apt-get install -y --no-install-recommends fonts-dejavu-extra \
+    && fc-cache -f \
     && rm -f /tmp/google-chrome.deb \
     && rm -rf /var/lib/apt/lists/*
 
