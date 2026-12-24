@@ -9,6 +9,7 @@ export interface ExternalChromeOptions {
   profileDir: string;
   args: string[];
   env: Record<string, string>;
+  debugPort?: number;
   startupTimeoutMs?: number;
 }
 
@@ -75,32 +76,6 @@ async function terminateChild(child: ChildProcess): Promise<void> {
   }
 }
 
-async function waitForDevtoolsPort(
-  profileDir: string,
-  child: ChildProcess,
-  timeoutMs: number,
-): Promise<number> {
-  const portFile = path.join(profileDir, "DevToolsActivePort");
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (processExited(child)) {
-      throw new Error("Chrome exited before its DevTools port became available");
-    }
-    try {
-      const contents = await fsp.readFile(portFile, "utf8");
-      const firstLine = contents.split(/\r?\n/, 1)[0]?.trim() ?? "";
-      const port = Number(firstLine);
-      if (Number.isInteger(port) && port > 0 && port <= 65535) {
-        return port;
-      }
-    } catch {
-      // Chrome has not written the port file yet.
-    }
-    await delay(100);
-  }
-  throw new Error("Timed out waiting for Chrome DevToolsActivePort");
-}
-
 async function waitForCdp(
   port: number,
   child: ChildProcess,
@@ -127,11 +102,15 @@ async function waitForCdp(
 export async function launchExternalChrome(
   options: ExternalChromeOptions,
 ): Promise<ExternalChromeHandle> {
+  // The debugging port must be fixed (not 0): in Chrome 159, starting with
+  // --remote-debugging-port=0 makes navigator.webdriver true even for a fresh
+  // profile and without Playwright launching the browser.
+  const debugPort = options.debugPort ?? 9222;
   await fsp.rm(path.join(options.profileDir, "DevToolsActivePort"), { force: true });
   const args = [
     `--user-data-dir=${options.profileDir}`,
     "--remote-debugging-address=127.0.0.1",
-    "--remote-debugging-port=0",
+    `--remote-debugging-port=${debugPort}`,
     "--remote-allow-origins=*",
     "--window-position=0,0",
     "--window-size=1600,1000",
@@ -157,13 +136,8 @@ export async function launchExternalChrome(
       await delay(50);
       throw new Error(spawnState.error?.message ?? "Chrome process could not be started");
     }
-    const port = await waitForDevtoolsPort(
-      options.profileDir,
-      child,
-      options.startupTimeoutMs ?? 30_000,
-    );
-    await waitForCdp(port, child, options.startupTimeoutMs ?? 30_000);
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, {
+    await waitForCdp(debugPort, child, options.startupTimeoutMs ?? 30_000);
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`, {
       timeout: options.startupTimeoutMs ?? 30_000,
     });
     const context = browser.contexts()[0];

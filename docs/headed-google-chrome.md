@@ -79,7 +79,10 @@ GOOGLE_CHROME_VERSION=159.0.8154.112-1
 - `services/browser-agent/src/externalChrome.ts` запускает Chrome с обычными
   флагами (`--no-first-run`, `--no-default-browser-check`,
   `--password-store=basic`, `--disable-dev-shm-usage`, proxy/locale), открывает
-  удалённую отладку на loopback и подключается через `connectOverCDP`.
+  удалённую отладку на loopback и подключается через `connectOverCDP`. Порт
+  отладки фиксированный (по умолчанию `9222`): с `--remote-debugging-port=0`
+  Chrome 159 выставляет `navigator.webdriver = true` даже на чистом профиле и
+  без Playwright-запуска.
 - `BrowserManager` получил выбор движка, остановку Chrome при
   `restart`/`release`/`shutdown` и обработку неожиданного завершения процесса.
 - `BROWSER_ENGINE` проброшен в compose и `.env.example`.
