@@ -29,6 +29,7 @@ import {
 } from "@rb/protocol";
 import type { AgentConfig } from "./config.js";
 import type { AgentLogger } from "./logger.js";
+import { clearLegacyCloudflareCookies } from "./cloudflareCookies.js";
 import {
   buildExternalChromeArgs,
   launchExternalChrome,
@@ -679,6 +680,21 @@ export class BrowserManager {
     this.suppressStartUrlForNextLaunch = false;
     await fsp.mkdir(this.config.profileDir, { recursive: true, mode: 0o700 });
     await this.removeStaleSingletonFiles();
+    if (this.config.browserEngine === "chrome-headed") {
+      try {
+        const migration = await clearLegacyCloudflareCookies(this.config.profileDir);
+        if (!migration.skipped) {
+          this.logger.info("cloudflare_cookie_migration", {
+            removed: migration.removed,
+            databases: migration.databases,
+          });
+        }
+      } catch (error) {
+        this.logger.warn("cloudflare_cookie_migration_failed", {
+          detail: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
     const args = [
       "--disable-dev-shm-usage",
       "--disable-gpu",

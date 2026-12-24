@@ -93,6 +93,12 @@ GOOGLE_CHROME_VERSION=159.0.8154.112-1
   Playwright-вызовы `context.exposeBinding()` / `context.addInitScript()` в
   Chrome 159 приводят к Cloudflare challenge даже при `webdriver=false`;
   проверено на чистом профиле через production Squid.
+- При первом запуске headed Chrome агент один раз удаляет из SQLite-базы
+  профиля старые Cloudflare-cookies (`cf_clearance`, `__cf_bm`, `cf_chl_*`,
+  `_cf*` для `claude.ai`/`cloudflare.com`). Cookies и данные приложения не
+  затрагиваются; маркер миграции хранится в профиле и удаляется вместе с ним.
+  Это исправляет профили, которые уже получили Cloudflare-cookies от прежнего
+  headless Chromium.
 - `BrowserManager` получил выбор движка, остановку Chrome при
   `restart`/`release`/`shutdown` и обработку неожиданного завершения процесса.
 - `BROWSER_ENGINE` проброшен в compose и `.env.example`.
