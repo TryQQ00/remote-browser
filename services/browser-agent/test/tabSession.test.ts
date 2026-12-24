@@ -7,6 +7,7 @@ import { clientMessageSchema } from "@rb/protocol";
 import {
   buildTabSession,
   isRestorableTabUrl,
+  normalizeStartupTabUrl,
   readTabSession,
   writeTabSession,
 } from "../src/tabSession.js";
@@ -50,6 +51,26 @@ describe("tab session persistence", () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+
+  test("starts restored login tabs at the origin root", () => {
+    assert.equal(
+      normalizeStartupTabUrl("https://claude.ai/login", "https://claude.ai/"),
+      "https://claude.ai/",
+    );
+    assert.equal(
+      normalizeStartupTabUrl("https://claude.ai/login?redirect=1", "https://claude.ai/"),
+      "https://claude.ai/",
+    );
+    assert.equal(
+      normalizeStartupTabUrl("https://example.com/login", "https://example.com/home"),
+      "https://example.com/home",
+    );
+    assert.equal(
+      normalizeStartupTabUrl("https://example.com/other", "https://example.com/home"),
+      "https://example.com/other",
+    );
+    assert.equal(normalizeStartupTabUrl("not a url", "https://claude.ai/"), "not a url");
   });
 });
 

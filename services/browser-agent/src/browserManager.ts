@@ -40,6 +40,7 @@ import { findBrowserPid, ResourceSampler } from "./metrics.js";
 import {
   buildTabSession,
   isRestorableTabUrl,
+  normalizeStartupTabUrl,
   readTabSession,
   writeTabSession,
 } from "./tabSession.js";
@@ -802,6 +803,16 @@ export class BrowserManager {
     }
 
     const existing = context.pages();
+    if (this.config.browserEngine === "chrome-headed") {
+      for (const page of existing) {
+        const normalized = normalizeStartupTabUrl(page.url(), this.workspace?.startUrl);
+        if (normalized !== page.url()) {
+          await page.goto(normalized, { waitUntil: "commit", timeout: 15_000 }).catch(() => {
+            this.logger.warn("tab_restore_failed");
+          });
+        }
+      }
+    }
     for (const page of existing) {
       await this.attachPageInternal(page, false);
     }
@@ -820,9 +831,13 @@ export class BrowserManager {
           }
           if (!tab) continue;
           opened.push(tab);
+          const restoreUrl =
+            this.config.browserEngine === "chrome-headed"
+              ? normalizeStartupTabUrl(savedTab.url, this.workspace?.startUrl)
+              : savedTab.url;
           navigations.push(
             tab.page
-              .goto(savedTab.url, { waitUntil: "commit", timeout: 15_000 })
+              .goto(restoreUrl, { waitUntil: "commit", timeout: 15_000 })
               .then(() => undefined)
               .catch(() => {
                 this.logger.warn("tab_restore_failed");

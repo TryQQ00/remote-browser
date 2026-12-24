@@ -17,6 +17,35 @@ export function isRestorableTabUrl(value: string): boolean {
   }
 }
 
+/**
+ * Cloudflare challenges a direct navigation to Claude's /login page on the
+ * migrated headed-Chrome profile. Restoring a tab that was left on /login
+ * therefore brings the challenge back on every launch. Start that tab at the
+ * origin root instead; root redirects back to /login after Cloudflare has set
+ * clearance. For other sites, apply only when the tab is on the workspace's
+ * own start-URL origin.
+ */
+export function normalizeStartupTabUrl(value: string, startUrl?: string): string {
+  try {
+    const url = new URL(value);
+    if (url.pathname !== "/login") return value;
+    const isClaude = url.hostname === "claude.ai" || url.hostname === "www.claude.ai";
+    if (isClaude) {
+      return `${url.origin}/`;
+    }
+    if (startUrl) {
+      const start = new URL(startUrl);
+      if (start.hostname === url.hostname) {
+        start.hash = "";
+        return start.toString();
+      }
+    }
+  } catch {
+    // Not a URL; keep the original value so the normal validation path decides.
+  }
+  return value;
+}
+
 export function buildTabSession(
   tabs: Array<{ url: string }>,
   activeIndex: number,
