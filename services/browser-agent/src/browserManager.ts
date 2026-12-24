@@ -46,6 +46,8 @@ import { normalizeNavigationUrl, UrlRejectedError } from "./urlGuard.js";
 
 const CLIPBOARD_INIT_SCRIPT = `
 (() => {
+  if (window.__rbClipboardInit) return;
+  window.__rbClipboardInit = true;
   const notify = (text) => {
     try {
       if (typeof text !== 'string' || !text) return;
@@ -776,10 +778,12 @@ export class BrowserManager {
     } catch {
       this.logger.warn("clipboard_write_permission_unavailable");
     }
-    await context.exposeBinding("__rbClipboardWrite", async (source, payload) => {
-      this.handlePageClipboardWrite(source.page, payload);
-    });
-    await context.addInitScript({ content: CLIPBOARD_INIT_SCRIPT });
+    if (this.config.browserEngine !== "chrome-headed") {
+      await context.exposeBinding("__rbClipboardWrite", async (source, payload) => {
+        this.handlePageClipboardWrite(source.page, payload);
+      });
+      await context.addInitScript({ content: CLIPBOARD_INIT_SCRIPT });
+    }
 
     const existing = context.pages();
     for (const page of existing) {
@@ -946,6 +950,9 @@ export class BrowserManager {
     };
     this.tabs.set(tab.id, tab);
     this.tabsByPage.set(page, tab);
+    if (this.config.browserEngine === "chrome-headed") {
+      await this.installChromeHeadedClipboardInternal(page, cdp);
+    }
     cdp.on("Page.screencastFrame", (event) => {
       void this.handleScreencastFrame(tab, event);
     });
@@ -981,6 +988,21 @@ export class BrowserManager {
     void this.refreshTabsMetadata();
     this.schedulePersistTabs();
     return tab;
+  }
+
+  private async installChromeHeadedClipboardInternal(
+    page: Page,
+    cdp: CDPSession,
+  ): Promise<void> {
+    cdp.on("Runtime.bindingCalled", (event) => {
+      if (event.name !== "__rbClipboardWrite") return;
+      this.handlePageClipboardWrite(page, event.payload);
+    });
+    await cdp.send("Runtime.addBinding", { name: "__rbClipboardWrite" }).catch(() => undefined);
+    await cdp
+      .send("Page.addScriptToEvaluateOnNewDocument", { source: CLIPBOARD_INIT_SCRIPT })
+      .catch(() => undefined);
+    await cdp.send("Runtime.evaluate", { expression: CLIPBOARD_INIT_SCRIPT }).catch(() => undefined);
   }
 
   private activeTabInternal(): TabState | null {

@@ -88,6 +88,11 @@ GOOGLE_CHROME_VERSION=159.0.8154.112-1
   отладки фиксированный (по умолчанию `9222`): с `--remote-debugging-port=0`
   Chrome 159 выставляет `navigator.webdriver = true` даже на чистом профиле и
   без Playwright-запуска.
+- В headed-режиме clipboard-binding и init-script внедряются напрямую через CDP
+  (`Runtime.addBinding` и `Page.addScriptToEvaluateOnNewDocument`). Сами
+  Playwright-вызовы `context.exposeBinding()` / `context.addInitScript()` в
+  Chrome 159 приводят к Cloudflare challenge даже при `webdriver=false`;
+  проверено на чистом профиле через production Squid.
 - `BrowserManager` получил выбор движка, остановку Chrome при
   `restart`/`release`/`shutdown` и обработку неожиданного завершения процесса.
 - `BROWSER_ENGINE` проброшен в compose и `.env.example`.
