@@ -48,5 +48,5 @@ fi
 bash scripts/render-slot-secrets.sh
 
 echo "Wrote .env for https://${public_host} with fresh, non-printed secrets."
-echo "Fill TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME and TELEGRAM_ADMIN_ID before enabling the Telegram bot."
+echo "Fill TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME and TELEGRAM_ADMIN_ID (optional TELEGRAM_ADMIN_USERNAME) before enabling the Telegram bot."
 echo "Next: review START_URL and optional settings in .env, then start the Compose stack."

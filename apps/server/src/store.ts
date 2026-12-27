@@ -328,7 +328,7 @@ export function toPublicUserForSession(
   session: Pick<AuthSessionRecord, "auth_method">,
 ): PublicUser {
   const result = toPublicUser(user);
-  if (session.auth_method === "telegram") {
+  if (session.auth_method === "telegram" && user.role !== "admin") {
     // The forced password-change step protects the password fallback. A
     // Telegram-authorized employee must be able to enter the workspace
     // directly; a later password login still enforces the flag.

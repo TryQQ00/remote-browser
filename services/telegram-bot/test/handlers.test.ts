@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { loadConfig } from "../src/config.js";
-import { statusMessage, unauthorizedMessage, welcomeMessage } from "../src/handlers.js";
+import {
+  adminHomeMessage,
+  statusMessage,
+  unauthorizedMessage,
+  welcomeMessage,
+} from "../src/handlers.js";
 import type { BotStatus } from "../src/api.js";
 import { retryDelayMs } from "../src/retry.js";
 
@@ -44,6 +49,12 @@ describe("Telegram bot messages", () => {
     assert.match(welcomeMessage(status()), /Ваше рабочее место готово/);
     assert.match(welcomeMessage(status({ workspaceAssigned: false })), /будет подготовлено/);
   });
+
+  test("the configured administrator gets a dedicated one-time link prompt", () => {
+    const text = adminHomeMessage();
+    assert.match(text, /администратор/i);
+    assert.match(text, /одноразовую ссылку/i);
+  });
 });
 
 describe("Telegram bot configuration", () => {
@@ -57,6 +68,15 @@ describe("Telegram bot configuration", () => {
     assert.throws(() =>
       loadConfig({ APP_INTERNAL_URL: "http://app:3000", BOT_INTERNAL_SECRET: "short" }),
     );
+  });
+
+  test("accepts the configured administrator Telegram ID", () => {
+    const config = loadConfig({
+      APP_INTERNAL_URL: "http://app:3000",
+      BOT_INTERNAL_SECRET: "x".repeat(32),
+      TELEGRAM_ADMIN_ID: "7073600003",
+    });
+    assert.equal(config.adminId, "7073600003");
   });
 });
 

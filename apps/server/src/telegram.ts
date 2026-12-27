@@ -131,6 +131,57 @@ export class TelegramService {
     };
   }
 
+  issueAdminLoginLink(input: {
+    telegramUserId: string;
+    telegramUsername: string | null;
+  }): {
+    url: string;
+    expiresAt: string;
+    displayName: string;
+    ttlMinutes: number;
+  } {
+    if (this.config.nodeEnv === "production" && !this.config.publicOrigin.startsWith("https://")) {
+      throw new HttpError(503, "insecure_origin", "Публичный адрес сервиса должен использовать HTTPS");
+    }
+    if (this.config.telegramAdminId !== input.telegramUserId) {
+      throw new HttpError(
+        403,
+        "telegram_admin_disabled",
+        "Вход через Telegram для этого администратора недоступен",
+      );
+    }
+    const adminUsername = this.config.telegramAdminUsername ?? "admin";
+    const user = this.store.findUserByUsername(adminUsername);
+    if (!user || user.role !== "admin" || user.disabled === 1) {
+      throw new HttpError(
+        503,
+        "admin_login_unavailable",
+        "Администратор для входа через Telegram не настроен",
+      );
+    }
+    const rate = this.linkLimiter.consume(user.id);
+    if (!rate.allowed) {
+      throw new HttpError(429, "telegram_rate_limited", "Слишком часто. Попробуйте чуть позже");
+    }
+    const ensured = this.workspaces.ensureForUser(user.id);
+    const rawToken = generateOpaqueToken(32);
+    const expiresAt = new Date(Date.now() + this.config.magicLinkTtlMs).toISOString();
+    this.store.createMagicLink(user.id, hashSessionToken(rawToken), expiresAt);
+    this.store.audit({
+      actorUsername: "telegram-bot",
+      action: "admin_magic_link_issued",
+      targetUserId: user.id,
+      targetUsername: user.username,
+      details: { slotId: ensured.slot.id, expiresAt },
+    });
+    return {
+      url: `${this.config.publicOrigin}/magic#t=${encodeURIComponent(rawToken)}`,
+      expiresAt,
+      displayName: user.display_name,
+      ttlMinutes: Math.max(1, Math.round(this.config.magicLinkTtlMs / 60_000)),
+    };
+  }
+
   terminateSessions(telegramUserId: string): void {
     const user = linkedUserOrThrow(this.store, telegramUserId);
     assertEmployeeAccess(user);

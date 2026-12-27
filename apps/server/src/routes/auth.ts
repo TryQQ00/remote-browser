@@ -159,13 +159,19 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       throw new HttpError(400, "invalid_magic_link", "Ссылка недействительна или истекла");
     }
     const user = store.findUserById(record.userId);
-    if (
-      !user ||
-      user.disabled === 1 ||
-      user.role !== "employee" ||
-      user.telegram_login_enabled !== 1 ||
-      user.telegram_user_id === null
-    ) {
+    if (!user || user.disabled === 1) {
+      throw new HttpError(400, "invalid_magic_link", "Ссылка недействительна или истекла");
+    }
+    const employeeAllowed =
+      user.role === "employee" &&
+      user.telegram_login_enabled === 1 &&
+      user.telegram_user_id !== null;
+    const adminAllowed =
+      user.role === "admin" &&
+      config.telegramAdminId !== null &&
+      config.telegramAdminId !== undefined &&
+      user.username === (config.telegramAdminUsername ?? "admin");
+    if (!employeeAllowed && !adminAllowed) {
       throw new HttpError(400, "invalid_magic_link", "Ссылка недействительна или истекла");
     }
     const { csrfToken } = issueSession(request, reply, user, "telegram");

@@ -28,6 +28,8 @@ function testConfig(root: string): AppConfig {
     internalApiSecret: "c".repeat(32),
     botInternalSecret: BOT_SECRET,
     telegramBotUsername: "test_bot",
+    telegramAdminId: "777000999",
+    telegramAdminUsername: "root",
     magicLinkTtlMs: 5 * 60 * 1000,
     telegramInviteTtlMs: 24 * 60 * 60 * 1000,
     slots: [
@@ -456,5 +458,33 @@ describe("Magic Link HTTP flow", () => {
       payload: { telegramId: "777000111" },
     });
     assert.equal(denied.statusCode, 403);
+  });
+
+  test("only the configured administrator Telegram ID can obtain an admin Magic Link", async () => {
+    const denied = await built.app.inject({
+      method: "POST",
+      url: "/internal/bot/admin-login-link",
+      headers: { "x-bot-secret": BOT_SECRET },
+      payload: { telegramId: "777000111", username: "employee_tg" },
+    });
+    assert.equal(denied.statusCode, 403);
+
+    const issued = await built.app.inject({
+      method: "POST",
+      url: "/internal/bot/admin-login-link",
+      headers: { "x-bot-secret": BOT_SECRET },
+      payload: { telegramId: "777000999", username: "root_tg" },
+    });
+    assert.equal(issued.statusCode, 200);
+    const { url } = await json<{ url: string }>(issued);
+    const consume = await built.app.inject({
+      method: "POST",
+      url: "/api/auth/magic-link/consume",
+      headers: { origin: ORIGIN },
+      payload: { token: tokenFromMagicUrl(url) },
+    });
+    assert.equal(consume.statusCode, 200);
+    const body = await json<{ user: { role: string } }>(consume);
+    assert.equal(body.user.role, "admin");
   });
 });

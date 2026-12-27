@@ -63,6 +63,20 @@ export function registerBotRoutes(app: FastifyInstance, ctx: AppContext): void {
     });
   });
 
+  app.post("/internal/bot/admin-login-link", async (request) => {
+    authenticateBot(request, ctx);
+    const parsed = z
+      .object({ telegramId: telegramIdSchema, username: telegramUsernameSchema })
+      .safeParse(request.body);
+    if (!parsed.success) {
+      throw new HttpError(400, "invalid_request", "Некорректный запрос");
+    }
+    return telegram.issueAdminLoginLink({
+      telegramUserId: parsed.data.telegramId,
+      telegramUsername: normalizeUsername(parsed.data.username),
+    });
+  });
+
   app.post("/internal/bot/sessions/terminate", async (request) => {
     authenticateBot(request, ctx);
     const parsed = z.object({ telegramId: telegramIdSchema }).safeParse(request.body);

@@ -43,6 +43,10 @@ export function statusMessage(status: BotStatus): string {
   ].join("\n");
 }
 
+export function adminHomeMessage(): string {
+  return "Вы распознаны как администратор. Получите одноразовую ссылку для входа в веб-интерфейс.";
+}
+
 function helpMessage(adminId: string | null): string {
   const lines = [
     "Этот бот открывает ваше рабочее пространство в удалённом браузере.",
@@ -60,12 +64,23 @@ function identityOf(ctx: Context): Identity | null {
   return { id: String(ctx.from.id), username: ctx.from.username ?? null };
 }
 
+function isConfiguredAdmin(config: BotConfig, identity: Identity): boolean {
+  return config.adminId !== null && identity.id === config.adminId;
+}
+
 function mainKeyboard(): InlineKeyboard {
   return new InlineKeyboard()
     .text("Открыть браузер", "open")
     .row()
     .text("Статус доступа", "status")
     .text("Завершить сеанс", "end")
+    .row()
+    .text("Помощь", "help");
+}
+
+function adminKeyboard(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("Получить ссылку", "admin_open")
     .row()
     .text("Помощь", "help");
 }
@@ -136,7 +151,15 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
     }
   }
 
-  async function renderHomeInMessage(ctx: Context, status: BotStatus): Promise<void> {
+  async function renderHomeInMessage(
+    ctx: Context,
+    status: BotStatus,
+    identity: Identity,
+  ): Promise<void> {
+    if (isConfiguredAdmin(config, identity)) {
+      await editOrReply(ctx, adminHomeMessage(), adminKeyboard());
+      return;
+    }
     if (status.authorized) {
       await editOrReply(ctx, welcomeMessage(status), mainKeyboard());
     } else {
@@ -148,7 +171,17 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
     return api.status(identity.id, identity.username);
   }
 
-  async function handleOpen(ctx: Context, identity: Identity, answer: Answer): Promise<void> {
+  async function handleOpen(
+    ctx: Context,
+    identity: Identity,
+    answer: Answer,
+    adminRequested = false,
+  ): Promise<void> {
+    const isAdmin = isConfiguredAdmin(config, identity);
+    if (adminRequested && !isAdmin) {
+      await answer("Недоступно");
+      return;
+    }
     const now = Date.now();
     const last = openCooldown.get(identity.id) ?? 0;
     if (now - last < OPEN_COOLDOWN_MS) {
@@ -157,21 +190,25 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
     }
     openCooldown.set(identity.id, now);
     try {
-      const link = await api.loginLink(identity.id, identity.username);
+      const link = isAdmin
+        ? await api.adminLoginLink(identity.id, identity.username)
+        : await api.loginLink(identity.id, identity.username);
       if (!link.url.startsWith("https://")) {
         logger.error("telegram_insecure_login_url");
         await answer("Публичный адрес настроен неверно");
         return;
       }
       const keyboard = new InlineKeyboard()
-        .url("Открыть браузер", link.url)
+        .url(isAdmin ? "Открыть веб-интерфейс" : "Открыть браузер", link.url)
         .row()
-        .text("Новая ссылка", "open")
+        .text("Новая ссылка", isAdmin ? "admin_open" : "open")
         .row()
         .text("Назад", "menu");
       await editOrReply(
         ctx,
-        `Ссылка для входа готова. Она действует ${link.ttlMinutes} мин. и может быть использована один раз.`,
+        isAdmin
+          ? `Ссылка для входа администратора готова. Она действует ${link.ttlMinutes} мин. и может быть использована один раз.`
+          : `Ссылка для входа готова. Она действует ${link.ttlMinutes} мин. и может быть использована один раз.`,
         keyboard,
       );
       await answer();
@@ -181,7 +218,7 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
         await answer(humanError(error));
         try {
           const status = await fetchStatus(identity);
-          await renderHomeInMessage(ctx, status);
+          await renderHomeInMessage(ctx, status, identity);
         } catch (statusError) {
           logFailure(logger, "telegram_status_failed", statusError);
         }
@@ -193,6 +230,11 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
 
   async function handleStatus(ctx: Context, identity: Identity, answer: Answer): Promise<void> {
     try {
+      if (isConfiguredAdmin(config, identity)) {
+        await editOrReply(ctx, adminHomeMessage(), adminKeyboard());
+        await answer();
+        return;
+      }
       const status = await fetchStatus(identity);
       if (status.authorized) {
         await editOrReply(ctx, statusMessage(status), statusKeyboard());
@@ -209,7 +251,7 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
   async function handleHome(ctx: Context, identity: Identity, answer: Answer): Promise<void> {
     try {
       const status = await fetchStatus(identity);
-      await renderHomeInMessage(ctx, status);
+      await renderHomeInMessage(ctx, status, identity);
       await answer();
     } catch (error) {
       logFailure(logger, "telegram_home_failed", error);
@@ -256,7 +298,7 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
       if (isAccessError(error)) {
         try {
           const status = await fetchStatus(identity);
-          await renderHomeInMessage(ctx, status);
+          await renderHomeInMessage(ctx, status, identity);
         } catch (statusError) {
           logFailure(logger, "telegram_status_failed", statusError);
         }
@@ -278,6 +320,9 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
     switch (data) {
       case "open":
         await handleOpen(ctx, identity, answer);
+        return;
+      case "admin_open":
+        await handleOpen(ctx, identity, answer, true);
         return;
       case "status":
         await handleStatus(ctx, identity, answer);
@@ -305,6 +350,10 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
 
   async function sendHomeReply(ctx: Context, identity: Identity): Promise<void> {
     try {
+      if (isConfiguredAdmin(config, identity)) {
+        await ctx.reply(adminHomeMessage(), { reply_markup: adminKeyboard() });
+        return;
+      }
       const status = await fetchStatus(identity);
       if (status.authorized) {
         await ctx.reply(welcomeMessage(status), { reply_markup: mainKeyboard() });
@@ -322,6 +371,10 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
   bot.command("start", async (ctx) => {
     const identity = identityOf(ctx);
     if (!identity || !ctx.chat || ctx.chat.type !== "private") return;
+    if (isConfiguredAdmin(config, identity)) {
+      await sendHomeReply(ctx, identity);
+      return;
+    }
     const payload = typeof ctx.match === "string" ? ctx.match.trim() : "";
     if (payload) {
       try {

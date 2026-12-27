@@ -21,6 +21,15 @@ const rawConfigSchema = z.object({
   INTERNAL_API_SECRET: secretSchema,
   BOT_INTERNAL_SECRET: secretSchema.optional(),
   TELEGRAM_BOT_USERNAME: z.string().max(64).optional(),
+  TELEGRAM_ADMIN_ID: z
+    .string()
+    .regex(/^[1-9][0-9]{0,19}$/)
+    .optional()
+    .or(z.literal("")),
+  TELEGRAM_ADMIN_USERNAME: z
+    .string()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{2,49}$/)
+    .default("admin"),
   MAGIC_LINK_TTL_MINUTES: z.coerce.number().int().min(1).max(60).default(5),
   TELEGRAM_INVITE_TTL_MINUTES: z.coerce.number().int().min(1).max(43_200).default(1_440),
   BROWSER_SLOTS: z.string().min(1),
@@ -70,6 +79,8 @@ export interface AppConfig {
   internalApiSecret: string;
   botInternalSecret: string | null;
   telegramBotUsername: string | null;
+  telegramAdminId?: string | null;
+  telegramAdminUsername?: string | null;
   magicLinkTtlMs: number;
   telegramInviteTtlMs: number;
   slots: SlotConfig[];
@@ -177,6 +188,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     internalApiSecret: raw.INTERNAL_API_SECRET,
     botInternalSecret: raw.BOT_INTERNAL_SECRET ?? null,
     telegramBotUsername: normalizeBotUsername(raw.TELEGRAM_BOT_USERNAME),
+    telegramAdminId: raw.TELEGRAM_ADMIN_ID ? raw.TELEGRAM_ADMIN_ID : null,
+    telegramAdminUsername: raw.TELEGRAM_ADMIN_USERNAME,
     magicLinkTtlMs: raw.MAGIC_LINK_TTL_MINUTES * 60 * 1000,
     telegramInviteTtlMs: raw.TELEGRAM_INVITE_TTL_MINUTES * 60 * 1000,
     slots: parseSlots(raw.BROWSER_SLOTS),

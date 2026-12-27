@@ -79,6 +79,10 @@ export class AppApi {
     return this.post<LoginLink>("/internal/bot/login-link", { telegramId, username });
   }
 
+  adminLoginLink(telegramId: string, username: string | null): Promise<LoginLink> {
+    return this.post<LoginLink>("/internal/bot/admin-login-link", { telegramId, username });
+  }
+
   terminateSessions(telegramId: string): Promise<{ ok: true }> {
     return this.post<{ ok: true }>("/internal/bot/sessions/terminate", { telegramId });
   }

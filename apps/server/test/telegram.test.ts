@@ -145,6 +145,17 @@ describe("authentication methods", () => {
     const user = createEmployee(store);
     assert.equal(toPublicUserForSession(user, { auth_method: "password" }).mustChangePassword, true);
     assert.equal(toPublicUserForSession(user, { auth_method: "telegram" }).mustChangePassword, false);
+    const admin = store.createUser({
+      username: "telegram-admin",
+      displayName: "Telegram Admin",
+      passwordHash: "x",
+      role: "admin",
+      mustChangePassword: true,
+    });
+    assert.equal(
+      toPublicUserForSession(admin, { auth_method: "telegram" }).mustChangePassword,
+      true,
+    );
     store.createAuthSession({
       userId: user.id,
       tokenHash: "telegram-session",
