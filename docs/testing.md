@@ -378,7 +378,7 @@ protocol 34, server 43, browser-agent 31, web 9, telegram-bot 8; 0 падени�
   локального окна 4096 графем, защита от двойной отправки;
 - `InputProxyBuffer`, beforeinput/keySequence, атрибуты прокси-поля и tap-slop;
 - VisualViewport-пиннинг, keyboard button, `focusState` в Chromium mobile emulation;
-- latest-frame-wins/trailing-кадр и сброс trailing-кадра при скрытии вкладки.
+- latest-frame-wins, quiet-window trailing-кадр и сброс trailing-кадра при скрытии вкладки.
 
 ### 9.2 Мобильный ввод: Chromium mobile emulation
 

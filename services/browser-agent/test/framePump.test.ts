@@ -50,25 +50,48 @@ describe("browser-agent latest-frame-wins pump", () => {
     );
   });
 
-  test("sends the latest skipped frame as a trailing frame after the interval", async () => {
+  test("does not raise the sustained rate: a later qualifying frame replaces the skipped one", async () => {
     const sender = new FakeSender();
     const pump = new LatestFramePump(sender, {
-      minIntervalMs: 25,
+      minIntervalMs: 20,
+      quietMs: 200,
       retryMs: 1,
       minBudgetBytes: 0,
     });
     pump.push(Buffer.from("first"));
     assert.equal(sender.frames.length, 1);
     pump.push(Buffer.from("second"));
-    pump.push(Buffer.from("third"));
+    await wait(30);
     assert.equal(sender.frames.length, 1);
-    assert.equal(pump.getStats().coalesced, 1);
-    await wait(40);
+    pump.push(Buffer.from("third"));
+    assert.equal(sender.frames.length, 2);
     assert.deepEqual(
       sender.frames.map((frame) => frame.toString()),
       ["first", "third"],
     );
     assert.equal(pump.getStats().sent, 2);
+  });
+
+  test("sends the last skipped frame after the stream becomes quiet", async () => {
+    const sender = new FakeSender();
+    const pump = new LatestFramePump(sender, {
+      minIntervalMs: 20,
+      quietMs: 80,
+      retryMs: 1,
+      minBudgetBytes: 0,
+    });
+    pump.push(Buffer.from("first"));
+    pump.push(Buffer.from("second"));
+    await wait(35);
+    assert.deepEqual(
+      sender.frames.map((frame) => frame.toString()),
+      ["first"],
+    );
+    await wait(80);
+    assert.deepEqual(
+      sender.frames.map((frame) => frame.toString()),
+      ["first", "second"],
+    );
   });
 
   test("discards a trailing frame when the tab is hidden", async () => {

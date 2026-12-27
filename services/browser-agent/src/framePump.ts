@@ -10,12 +10,17 @@ export interface FramePumpOptions {
   retryMs?: number;
   rateWindowMs?: number;
   /**
-   * Optional capture rate limit. When set, the newest frame is retained and
-   * sent as a trailing frame after the interval, so a static page's last paint
-   * is never lost to throttling. A function lets the caller follow live preset
-   * changes.
+   * Optional capture rate limit. A frame that arrives inside the interval is
+   * coalesced, but is not flushed at the interval boundary: that would raise
+   * the sustained capture rate and starve input/rendering on a CPU-quota-bound
+   * container. Instead the newest skipped frame is a trailing candidate only
+   * after the stream has been quiet for `quietMs`, which preserves the last
+   * paint of a static page without making continuous animation more expensive.
+   * A function lets the caller follow live preset changes.
    */
   minIntervalMs?: number | (() => number);
+  /** Quiet window for a trailing candidate after rate-limit coalescing. */
+  quietMs?: number;
   now?: () => number;
   setTimer?: (callback: () => void, delayMs: number) => NodeJS.Timeout;
   clearTimer?: (timer: NodeJS.Timeout) => void;
@@ -43,6 +48,7 @@ export class LatestFramePump {
   private readonly retryMs: number;
   private readonly rateWindowMs: number;
   private readonly minIntervalMs: number | (() => number);
+  private readonly quietMs: number;
   private readonly now: () => number;
   private readonly setTimer: (callback: () => void, delayMs: number) => NodeJS.Timeout;
   private readonly clearTimer: (timer: NodeJS.Timeout) => void;
@@ -68,6 +74,7 @@ export class LatestFramePump {
     this.retryMs = options.retryMs ?? 10;
     this.rateWindowMs = options.rateWindowMs ?? 1000;
     this.minIntervalMs = options.minIntervalMs ?? 0;
+    this.quietMs = options.quietMs ?? 200;
     this.now = options.now ?? Date.now;
     this.setTimer = options.setTimer ?? ((callback, delay) => setTimeout(callback, delay));
     this.clearTimer = options.clearTimer ?? ((timer) => clearTimeout(timer));
@@ -83,18 +90,29 @@ export class LatestFramePump {
     if (this.pending) {
       this.pending = frame;
       this.stats.coalesced += 1;
-      this.schedulePending();
+      const rateWait = this.rateWaitMs();
+      if (this.shouldQueue(frame)) {
+        this.scheduleRetry();
+        return;
+      }
+      if (rateWait <= 0) {
+        this.cancelTimer();
+        this.pending = null;
+        this.send(frame);
+        return;
+      }
+      this.scheduleQuiet();
       return;
     }
     const rateWait = this.rateWaitMs();
     if (rateWait > 0) {
       this.pending = frame;
-      this.schedule(rateWait);
+      this.scheduleQuiet();
       return;
     }
     if (this.shouldQueue(frame)) {
       this.pending = frame;
-      this.schedule(this.retryMs);
+      this.scheduleRetry();
       return;
     }
     this.send(frame);
@@ -155,29 +173,25 @@ export class LatestFramePump {
     return Math.max(0, this.stats.lastSentAt + interval - this.now());
   }
 
-  private nextPendingDelay(): number {
-    const rateWait = this.rateWaitMs();
-    if (rateWait > 0) return rateWait;
-    return this.retryMs;
+  private scheduleQuiet(): void {
+    this.cancelTimer();
+    const delay = Math.max(this.quietMs, this.intervalMs() + 50);
+    this.setTimerAt(delay);
   }
 
-  private schedulePending(): void {
-    if (this.timer) return;
-    this.schedule(this.nextPendingDelay());
+  private scheduleRetry(): void {
+    this.cancelTimer();
+    this.setTimerAt(this.retryMs);
   }
 
-  private schedule(delayMs: number): void {
-    const due = this.now() + Math.max(0, delayMs);
-    if (this.timer) {
-      if (this.timerDueAt !== null && this.timerDueAt <= due) return;
-      this.cancelTimer();
-    }
-    this.timerDueAt = due;
+  private setTimerAt(delayMs: number): void {
+    const delay = Math.max(0, delayMs);
+    this.timerDueAt = this.now() + delay;
     this.timer = this.setTimer(() => {
       this.timer = null;
       this.timerDueAt = null;
       this.flush();
-    }, Math.max(0, delayMs));
+    }, delay);
   }
 
   private cancelTimer(): void {
@@ -198,11 +212,11 @@ export class LatestFramePump {
     }
     const rateWait = this.rateWaitMs();
     if (rateWait > 0) {
-      this.schedule(rateWait);
+      this.scheduleQuiet();
       return;
     }
     if (this.shouldQueue(frame)) {
-      this.schedule(this.retryMs);
+      this.scheduleRetry();
       return;
     }
     this.pending = null;

@@ -119,6 +119,9 @@ const CLIPBOARD_INIT_SCRIPT = `
 })();
 `;
 
+/** Wait this long for new frames before flushing a rate-skipped final frame. */
+const FRAME_QUIET_MS = 200;
+
 const CODE_TO_VK: Record<string, number> = {
   Backspace: 8,
   Tab: 9,
@@ -298,6 +301,12 @@ export class BrowserManager {
   private disposing = false;
   private browserStartedAt: Date | null = null;
   private lastError: string | null = null;
+  private lastFrameSentAt = 0;
+  private pendingScreencastFrame: {
+    tabId: string;
+    data: string;
+    timer: NodeJS.Timeout;
+  } | null = null;
   private suppressClipboardPushUntil = 0;
   private lastClipboardPush: { text: string; at: number } = { text: "", at: 0 };
   private viewport = { width: 1280, height: 800 };
@@ -385,18 +394,13 @@ export class BrowserManager {
         moveTimer: null,
       };
       const currentSession = session;
-      currentSession.framePump = new LatestFramePump(
-        {
-          isOpen: () => ws.readyState === WebSocket.OPEN,
-          bufferedAmount: () => ws.bufferedAmount,
-          send: (frame) => {
-            ws.send(frame, { binary: true });
-          },
+      currentSession.framePump = new LatestFramePump({
+        isOpen: () => ws.readyState === WebSocket.OPEN,
+        bufferedAmount: () => ws.bufferedAmount,
+        send: (frame) => {
+          ws.send(frame, { binary: true });
         },
-        {
-          minIntervalMs: () => STREAM_PRESETS[currentSession.quality].minIntervalMs,
-        },
-      );
+      });
       const init = parsed.data;
       void this.enqueueLifecycle(() => this.initializeSession(currentSession, init)).catch((error) => {
         this.handleInitFailure(currentSession, error);
@@ -430,6 +434,7 @@ export class BrowserManager {
     });
     this.lastError = "Не удалось запустить браузер";
     this.logger.error("init_failed", { code });
+    this.clearPendingScreencastFrame();
     if (this.client === session) {
       this.sendError(session, code, "Не удалось запустить браузер");
       session.ready = false;
@@ -643,6 +648,7 @@ export class BrowserManager {
     session.preReady = [];
     this.cancelFocusRefresh();
     this.lastFocusEmitted = null;
+    this.clearPendingScreencastFrame();
     void this.enqueueMutation(async () => {
       // A reconnect may have already installed a new client while this task
       // was waiting in the mutation queue.
@@ -1346,6 +1352,8 @@ export class BrowserManager {
   private async startScreencastInternal(tab: TabState): Promise<void> {
     if (!this.client?.ready || this.client.hidden || this.activeTabId !== tab.id || tab.removed) return;
     if (tab.screencastActive) return;
+    this.clearPendingScreencastFrame();
+    this.lastFrameSentAt = 0;
     const preset = STREAM_PRESETS[this.client.quality];
     try {
       await tab.cdp.send("Page.enable");
@@ -1364,6 +1372,7 @@ export class BrowserManager {
   private async stopScreencastInternal(tab: TabState): Promise<void> {
     if (!tab.screencastActive) return;
     tab.screencastActive = false;
+    this.clearPendingScreencastFrame();
     this.client?.framePump?.clearPending();
     try {
       await tab.cdp.send("Page.stopScreencast");
@@ -1380,6 +1389,7 @@ export class BrowserManager {
   private async sendScreenshotInternal(tab: TabState): Promise<void> {
     const session = this.client;
     if (!session?.ready || session.hidden || tab.removed) return;
+    this.clearPendingScreencastFrame();
     try {
       const preset = STREAM_PRESETS[session.quality];
       const result = await tab.cdp.send("Page.captureScreenshot", {
@@ -1420,7 +1430,46 @@ export class BrowserManager {
     ) {
       return;
     }
+    const now = Date.now();
+    const preset = STREAM_PRESETS[session.quality];
+    if (this.lastFrameSentAt > 0 && now - this.lastFrameSentAt < preset.minIntervalMs) {
+      this.queuePendingScreencastFrame(tab, event.data);
+      return;
+    }
+    this.clearPendingScreencastFrame();
+    this.lastFrameSentAt = now;
     this.sendFrame(session, Buffer.from(event.data, "base64"));
+  }
+
+  private clearPendingScreencastFrame(): void {
+    if (this.pendingScreencastFrame) {
+      clearTimeout(this.pendingScreencastFrame.timer);
+      this.pendingScreencastFrame = null;
+    }
+  }
+
+  private queuePendingScreencastFrame(tab: TabState, data: string): void {
+    this.clearPendingScreencastFrame();
+    const timer = setTimeout(() => {
+      const pending = this.pendingScreencastFrame;
+      this.pendingScreencastFrame = null;
+      if (!pending) return;
+      const session = this.client;
+      const currentTab = this.tabs.get(pending.tabId);
+      if (
+        !session?.ready ||
+        session.hidden ||
+        !currentTab ||
+        currentTab.removed ||
+        this.activeTabId !== currentTab.id
+      ) {
+        return;
+      }
+      this.lastFrameSentAt = Date.now();
+      this.sendFrame(session, Buffer.from(pending.data, "base64"));
+    }, FRAME_QUIET_MS);
+    timer.unref();
+    this.pendingScreencastFrame = { tabId: tab.id, data, timer };
   }
 
   private async handleCommand(session: ClientSession, message: ClientMessage): Promise<void> {
@@ -2013,6 +2062,7 @@ export class BrowserManager {
     this.cancelPendingFileChoosers();
     this.cancelFocusRefresh();
     this.lastFocusEmitted = null;
+    this.clearPendingScreencastFrame();
     this.tabs.clear();
     this.tabsByPage.clear();
     this.activeTabId = null;
