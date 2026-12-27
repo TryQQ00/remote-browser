@@ -1,0 +1,6 @@
+xvfb_pid=12
+fluxbox_pid=16
+xlogo_pid=24
+signal_pid=25
+chrome_pid=34
+chrome_xid=8388610

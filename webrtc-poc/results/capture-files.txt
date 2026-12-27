@@ -1,0 +1,2 @@
+-rw-r--r-- 1 root root 243523 Dec 27 08:10 /results/capture-root.png
+-rw-r--r-- 1 root root 221371 Dec 27 08:10 /results/capture-window.png

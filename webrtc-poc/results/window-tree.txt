@@ -1,0 +1,244 @@
+
+xwininfo: Window id: 0x21f (the root window) (has no name)
+
+  Root window id: 0x21f (the root window) (has no name)
+  Parent window id: 0x0 (none)
+     47 children:
+     0x800004 (has no name): ()  1x1+0+0  +0+0
+     0xa00001 "google-chrome-stable": ("google-chrome-stable" "Google-chrome-stable")  10x10+10+10  +10+10
+     0x800000 "Chromium clipboard": ()  10x10+-100+-100  +-100+-100
+     0x2000f4 (has no name): ()  190x256+0+0  +0+0
+        2 children:
+        0x2000f5 (has no name): ()  10x21+0+0  +1+1
+        0x2000f6 (has no name): ()  10x21+0+21  +1+22
+     0x2000e7 (has no name): ()  155x58+0+0  +0+0
+        2 children:
+        0x2000e8 (has no name): ()  10x21+0+0  +1+1
+        0x2000e9 (has no name): ()  10x21+0+21  +1+22
+     0x2000d8 (has no name): ()  259x166+0+0  +0+0
+        2 children:
+        0x2000d9 (has no name): ()  10x21+0+0  +1+1
+        0x2000da (has no name): ()  10x21+0+21  +1+22
+     0x2000d5 (has no name): ()  528x112+0+0  +0+0
+        2 children:
+        0x2000d6 (has no name): ()  10x21+0+0  +1+1
+        0x2000d7 (has no name): ()  10x21+0+21  +1+22
+     0x2000d2 (has no name): ()  131x130+0+0  +0+0
+        2 children:
+        0x2000d3 (has no name): ()  10x21+0+0  +1+1
+        0x2000d4 (has no name): ()  10x21+0+21  +1+22
+     0x2000ce (has no name): ()  187x274+0+0  +0+0
+        2 children:
+        0x2000cf (has no name): ()  10x21+0+0  +1+1
+        0x2000d0 (has no name): ()  10x21+0+21  +1+22
+     0x2000cb (has no name): ()  284x76+0+0  +0+0
+        2 children:
+        0x2000cd (has no name): ()  10x21+0+21  +1+22
+        0x2000cc (has no name): ()  10x21+0+0  +1+1
+     0x2000c8 (has no name): ()  131x130+0+0  +0+0
+        2 children:
+        0x2000ca (has no name): ()  10x21+0+21  +1+22
+        0x2000c9 (has no name): ()  10x21+0+0  +1+1
+     0x2000c5 (has no name): ()  138x72+0+0  +0+0
+        2 children:
+        0x2000c7 (has no name): ()  10x21+0+21  +1+22
+        0x2000c6 (has no name): ()  10x21+0+0  +1+1
+     0x2000c2 (has no name): ()  159x616+0+0  +0+0
+        2 children:
+        0x2000c3 (has no name): ()  10x21+0+0  +1+1
+        0x2000c4 (has no name): ()  10x21+0+21  +1+22
+     0x2000bf (has no name): ()  174x40+0+0  +0+0
+        2 children:
+        0x2000c0 (has no name): ()  10x21+0+0  +1+1
+        0x2000c1 (has no name): ()  10x21+0+21  +1+22
+     0x2000bc (has no name): ()  105x40+0+0  +0+0
+        2 children:
+        0x2000bd (has no name): ()  10x21+0+0  +1+1
+        0x2000be (has no name): ()  10x21+0+21  +1+22
+     0x2000b9 (has no name): ()  142x76+0+0  +0+0
+        2 children:
+        0x2000ba (has no name): ()  10x21+0+0  +1+1
+        0x2000bb (has no name): ()  10x21+0+21  +1+22
+     0x2000b6 (has no name): ()  156x58+0+0  +0+0
+        2 children:
+        0x2000b7 (has no name): ()  10x21+0+0  +1+1
+        0x2000b8 (has no name): ()  10x21+0+21  +1+22
+     0x2000b3 (has no name): ()  77x76+0+0  +0+0
+        2 children:
+        0x2000b4 (has no name): ()  10x21+0+0  +1+1
+        0x2000b5 (has no name): ()  10x21+0+21  +1+22
+     0x2000b0 (has no name): ()  119x58+0+0  +0+0
+        2 children:
+        0x2000b1 (has no name): ()  10x21+0+0  +1+1
+        0x2000b2 (has no name): ()  10x21+0+21  +1+22
+     0x2000ad (has no name): ()  2x23+0+0  +0+0
+        2 children:
+        0x2000ae (has no name): ()  10x21+0+0  +1+1
+        0x2000af (has no name): ()  10x21+0+21  +1+22
+     0x2000aa (has no name): ()  251x202+0+0  +0+0
+        2 children:
+        0x2000ab (has no name): ()  10x21+0+0  +1+1
+        0x2000ac (has no name): ()  10x21+0+21  +1+22
+     0x2000a7 (has no name): ()  117x58+0+0  +0+0
+        2 children:
+        0x2000a8 (has no name): ()  10x21+0+0  +1+1
+        0x2000a9 (has no name): ()  10x21+0+21  +1+22
+     0x2000a4 (has no name): ()  462x112+0+0  +0+0
+        2 children:
+        0x2000a5 (has no name): ()  10x21+0+0  +1+1
+        0x2000a6 (has no name): ()  10x21+0+21  +1+22
+     0x2000a1 (has no name): ()  131x130+0+0  +0+0
+        2 children:
+        0x2000a2 (has no name): ()  10x21+0+0  +1+1
+        0x2000a3 (has no name): ()  10x21+0+21  +1+22
+     0x20009d (has no name): ()  153x148+0+0  +0+0
+        2 children:
+        0x20009e (has no name): ()  10x21+0+0  +1+1
+        0x20009f (has no name): ()  10x21+0+21  +1+22
+     0x20009a (has no name): ()  2x23+0+0  +0+0
+        2 children:
+        0x20009b (has no name): ()  10x21+0+0  +1+1
+        0x20009c (has no name): ()  10x21+0+21  +1+22
+     0x200097 (has no name): ()  284x94+0+0  +0+0
+        2 children:
+        0x200098 (has no name): ()  10x21+0+0  +1+1
+        0x200099 (has no name): ()  10x21+0+21  +1+22
+     0x200094 (has no name): ()  462x112+0+0  +0+0
+        2 children:
+        0x200095 (has no name): ()  10x21+0+0  +1+1
+        0x200096 (has no name): ()  10x21+0+21  +1+22
+     0x200091 (has no name): ()  224x112+0+0  +0+0
+        2 children:
+        0x200092 (has no name): ()  10x21+0+0  +1+1
+        0x200093 (has no name): ()  10x21+0+21  +1+22
+     0x20008e (has no name): ()  228x94+0+0  +0+0
+        2 children:
+        0x20008f (has no name): ()  10x21+0+0  +1+1
+        0x200090 (has no name): ()  10x21+0+21  +1+22
+     0x20008b (has no name): ()  200x220+0+0  +0+0
+        2 children:
+        0x20008c (has no name): ()  10x21+0+0  +1+1
+        0x20008d (has no name): ()  10x21+0+21  +1+22
+     0x200088 (has no name): ()  229x130+0+0  +0+0
+        2 children:
+        0x200089 (has no name): ()  10x21+0+0  +1+1
+        0x20008a (has no name): ()  10x21+0+21  +1+22
+     0x200085 (has no name): ()  72x23+0+0  +0+0
+        2 children:
+        0x200086 (has no name): ()  10x21+0+0  +1+1
+        0x200087 (has no name): ()  10x21+0+21  +1+22
+     0x200082 (has no name): ()  2x23+0+0  +0+0
+        2 children:
+        0x200083 (has no name): ()  10x21+0+0  +1+1
+        0x200084 (has no name): ()  10x21+0+21  +1+22
+     0x20007f (has no name): ()  122x23+0+0  +0+0
+        2 children:
+        0x200080 (has no name): ()  10x21+0+0  +1+1
+        0x200081 (has no name): ()  10x21+0+21  +1+22
+     0x20007c (has no name): ()  122x23+0+0  +0+0
+        2 children:
+        0x20007d (has no name): ()  10x21+0+0  +1+1
+        0x20007e (has no name): ()  10x21+0+21  +1+22
+     0x200079 (has no name): ()  122x23+0+0  +0+0
+        2 children:
+        0x20007a (has no name): ()  10x21+0+0  +1+1
+        0x20007b (has no name): ()  10x21+0+21  +1+22
+     0x20006e (has no name): ()  363x76+0+0  +0+0
+        2 children:
+        0x200077 (has no name): ()  10x21+0+0  +1+1
+        0x200078 (has no name): ()  10x21+0+21  +1+22
+     0x2000d1 (has no name): ()  1918x20+0+1058  +0+1058
+        8 children:
+        0x2000f7 (has no name): ()  1x20+0+0  +1+1059
+           1 child:
+           0x2000f8 (has no name): ()  1x1+0+0  +1+1059
+        0x2000f3 (has no name): ()  1524x20+393+-1  +394+1058
+           3 children:
+           0x200215 (has no name): ()  507x20+1016+-1  +1411+1058
+              1 child:
+              0x200216 (has no name): ()  18x18+1+1  +1413+1060
+           0x20016a (has no name): ()  507x20+508+-1  +903+1058
+              1 child:
+              0x20016b (has no name): ()  1x1+0+0  +904+1059
+           0x200117 (has no name): ()  508x20+-1+-1  +394+1058
+              1 child:
+              0x200118 (has no name): ()  1x1+0+0  +395+1059
+        0x2000f2 (has no name): ()  20x20+373+0  +374+1059
+        0x2000f1 (has no name): ()  20x20+353+0  +354+1059
+        0x2000ed (has no name): ()  191x20+162+0  +163+1059
+        0x2000ec (has no name): ()  20x20+142+0  +143+1059
+        0x2000eb (has no name): ()  122x20+20+0  +21+1059
+        0x2000ea (has no name): ()  20x20+0+0  +1+1059
+     0x2000a0 (has no name): ()  10x10+-10+-10  +-10+-10
+     0x2001e8 (has no name): ()  1600x1000+0+0  +0+0
+        4 children:
+        0x800002 "RB-WEBRTC-POC sender - Google Chrome": ("google-chrome (/tmp/poc-chrome-profile)" "Google-chrome")  1600x1000+0+0  +0+0
+        0x2001ef (has no name): ()  1600x1000+0+0  +0+0
+        0x2001e9 (has no name): ()  1600x21+-1+-1  +-1+-1
+           4 children:
+           0x200214 (has no name): ()  13x13+0+0  +0+0
+           0x200213 (has no name): ()  13x13+0+0  +0+0
+           0x2001ea (has no name): ()  1588x13+8+4  +8+4
+              1 child:
+              0x2001f0 (has no name): ()  1588x13+-1+-1  +7+3
+                 1 child:
+                 0x2001f1 (has no name): ()  11x11+1+1  +9+5
+           0x2001eb (has no name): ()  1588x13+8+4  +8+4
+        0x2001ec (has no name): ()  1600x2+-1+1000  +-1+1000
+           2 children:
+           0x2001ee (has no name): ()  20x2+-1+-1  +-1+1000
+           0x2001ed (has no name): ()  20x2+1579+-1  +1579+1000
+     0x200157 (has no name): ()  260x225+1630+40  +1630+40
+        4 children:
+        0x20015b (has no name): ()  260x2+-1+222  +1630+263
+           2 children:
+           0x20015d (has no name): ()  20x2+-1+-1  +1630+263
+           0x20015c (has no name): ()  20x2+239+-1  +1870+263
+        0x200158 (has no name): ()  260x21+-1+-1  +1630+40
+           6 children:
+           0x200168 (has no name): ()  13x13+243+4  +1874+45
+           0x200167 (has no name): ()  13x13+226+4  +1857+45
+           0x200166 (has no name): ()  13x13+209+4  +1840+45
+           0x200165 (has no name): ()  13x13+4+4  +1635+45
+           0x200159 (has no name): ()  180x13+25+4  +1656+45
+              1 child:
+              0x20015f (has no name): ()  180x13+-1+-1  +1655+44
+                 1 child:
+                 0x200160 (has no name): ()  1x1+0+0  +1656+45
+           0x20015a (has no name): ()  180x13+25+4  +1656+45
+        0x600001 "xlogo": ("xlogo" "XLogo")  260x200+0+22  +1631+63
+           1 child:
+           0x600004 (has no name): ()  260x200+0+0  +1631+63
+        0x20015e (has no name): ()  260x200+0+22  +1631+63
+     0x200102 (has no name): ()  636x161+641+459  +641+459
+        4 children:
+        0x200106 (has no name): ()  636x2+-1+158  +641+618
+           2 children:
+           0x200108 (has no name): ()  20x2+-1+-1  +641+618
+           0x200107 (has no name): ()  20x2+615+-1  +1257+618
+        0x200103 (has no name): ()  636x21+-1+-1  +641+459
+           6 children:
+           0x200114 (has no name): ()  13x13+619+4  +1261+464
+           0x200113 (has no name): ()  13x13+602+4  +1244+464
+           0x200112 (has no name): ()  13x13+585+4  +1227+464
+           0x200111 (has no name): ()  13x13+4+4  +646+464
+           0x200104 (has no name): ()  556x13+25+4  +667+464
+              1 child:
+              0x20010a (has no name): ()  556x13+-1+-1  +666+463
+                 1 child:
+                 0x20010b (has no name): ()  1x1+0+0  +667+464
+           0x200105 (has no name): ()  556x13+25+4  +667+464
+        0x400026 "xmessage": ("xmessage" "Xmessage")  636x136+0+22  +642+482
+           1 child:
+           0x400027 (has no name): ()  636x136+0+0  +642+482
+              2 children:
+              0x40002b (has no name): ()  626x92+4+4  +646+486
+                 1 child:
+                 0x40002c (has no name): ()  14x92+-1+-1  +646+486
+              0x400028 (has no name): ()  47x25+4+103  +646+585
+        0x200109 (has no name): ()  636x136+0+22  +642+482
+     0x20005c "Fluxbox": ()  1x1+-1+-1  +-1+-1
+     0x20005b (has no name): ()  10x10+0+0  +0+0
+     0x20005a (has no name): ()  142x24+0+0  +0+0
+     0x200059 (has no name): ()  138x24+0+0  +0+0
+

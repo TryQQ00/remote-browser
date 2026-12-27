@@ -1,0 +1,51 @@
+# session vp8-15fps-1280x800
+# offer (GStreamer webrtcbin -> browser)
+v=0
+o=- 8216783339153198477 0 IN IP4 0.0.0.0
+s=-
+t=0 0
+a=ice-options:trickle
+a=group:BUNDLE video0
+m=video 9 UDP/TLS/RTP/SAVPF 96
+c=IN IP4 0.0.0.0
+a=setup:actpass
+a=ice-ufrag:Bn9b8CNwebnPLq2D6xiKWbfL8n+nPYtJ
+a=ice-pwd:nn2lAqHiIwEwWUYBIy2b+IzP433Pr++O
+a=rtcp-mux
+a=rtcp-rsize
+a=sendrecv
+a=rtpmap:96 VP8/90000
+a=rtcp-fb:96 nack pli
+a=rtcp-fb:96 ccm fir
+a=rtcp-fb:96 transport-cc
+a=framerate:15
+a=ssrc:2043894183 msid:user765880700@host-f2dcd9fe webrtctransceiver0
+a=ssrc:2043894183 cname:user765880700@host-f2dcd9fe
+a=mid:video0
+a=fingerprint:sha-256 B8:FF:7F:5F:04:FA:F4:CF:F0:2C:E8:F9:60:E2:40:39:F7:F6:EB:DC:6B:A0:F5:40:D8:E7:AE:6E:71:80:BA:9A
+a=rtcp-mux-only
+
+# answer (browser -> GStreamer)
+v=0
+o=- 875008180877326897 2 IN IP4 127.0.0.1
+s=-
+t=0 0
+a=group:BUNDLE video0
+a=msid-semantic: WMS
+m=video 9 UDP/TLS/RTP/SAVPF 96
+c=IN IP4 0.0.0.0
+a=rtcp:9 IN IP4 0.0.0.0
+a=ice-ufrag:rkhn
+a=ice-pwd:Su5LJJIdxdeV6Uh2784Sui+h
+a=ice-options:trickle
+a=fingerprint:sha-256 A9:B2:CE:B3:4C:CA:DF:96:C8:12:F8:CD:FA:EA:AC:76:6C:29:72:C6:F6:BE:D5:5C:D0:2D:72:D0:0B:FB:95:BE
+a=setup:active
+a=mid:video0
+a=recvonly
+a=rtcp-mux
+a=rtcp-rsize
+a=rtpmap:96 VP8/90000
+a=rtcp-fb:96 transport-cc
+a=rtcp-fb:96 ccm fir
+a=rtcp-fb:96 nack pli
+

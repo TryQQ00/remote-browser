@@ -1,0 +1,230 @@
+{
+  "resultsDir": "webrtc-poc\\results",
+  "generatedAt": "2026-12-27T11:18:04+0300",
+  "reports": [
+    {
+      "label": "h264-15fps-1280x800",
+      "reason": "duration_elapsed",
+      "codec": "h264",
+      "encoder": "x264",
+      "targetFps": 15,
+      "targetKbps": 1500,
+      "capture": "window",
+      "video": "1280x800",
+      "avgFps": 14.98,
+      "avgBitrateKbps": 1469.6,
+      "framesDecoded": 179,
+      "timeToFirstFrameMs": 1006,
+      "latencyP50Ms": 133.5,
+      "latencyP95Ms": 302.5,
+      "latencyMatched": 17,
+      "candidatePair": {
+        "localType": "host",
+        "remoteType": "host",
+        "protocol": "udp",
+        "relayProtocol": null,
+        "currentRoundTripTime": 0,
+        "availableOutgoingBitrate": 300000
+      },
+      "errors": 0,
+      "errorSample": null,
+      "metricsSamplesInWindow": 12,
+      "containerCoresAvg": 0.7515,
+      "containerCoresMax": 1.134,
+      "containerMemMaxMB": 425.0,
+      "chromeCoresAvg": 0.4647,
+      "gstCoresAvg": 0.1921,
+      "gstCoresMax": 0.2892,
+      "chromeRssMB": 1230.1,
+      "gstRssMB": 96.3,
+      "signalRssMB": 31.7,
+      "xvfbCoresAvg": 0.0532,
+      "xvfbRssMB": 91.1
+    },
+    {
+      "label": "h264-30fps-1280x800",
+      "reason": "duration_elapsed",
+      "codec": "h264",
+      "encoder": "x264",
+      "targetFps": 30,
+      "targetKbps": 2500,
+      "capture": "window",
+      "video": "1280x800",
+      "avgFps": 29.77,
+      "avgBitrateKbps": 2504.5,
+      "framesDecoded": 349,
+      "timeToFirstFrameMs": 1140,
+      "latencyP50Ms": 150,
+      "latencyP95Ms": 226,
+      "latencyMatched": 17,
+      "candidatePair": {
+        "localType": "host",
+        "remoteType": "host",
+        "protocol": "udp",
+        "relayProtocol": null,
+        "currentRoundTripTime": 0.001,
+        "availableOutgoingBitrate": 300000
+      },
+      "errors": 0,
+      "errorSample": null,
+      "metricsSamplesInWindow": 0,
+      "containerCoresAvg": null,
+      "containerCoresMax": null,
+      "containerMemMaxMB": null,
+      "chromeCoresAvg": null,
+      "gstCoresAvg": null,
+      "gstCoresMax": null,
+      "chromeRssMB": null,
+      "gstRssMB": null,
+      "signalRssMB": null,
+      "xvfbCoresAvg": null,
+      "xvfbRssMB": null
+    },
+    {
+      "label": "vp8-15fps-1280x800",
+      "reason": "duration_elapsed",
+      "codec": "vp8",
+      "encoder": "vp8",
+      "targetFps": 15,
+      "targetKbps": 1500,
+      "capture": "window",
+      "video": "1280x800",
+      "avgFps": 15.01,
+      "avgBitrateKbps": 1402.4,
+      "framesDecoded": 179,
+      "timeToFirstFrameMs": 1065,
+      "latencyP50Ms": 150,
+      "latencyP95Ms": 784,
+      "latencyMatched": 18,
+      "candidatePair": {
+        "localType": "host",
+        "remoteType": "host",
+        "protocol": "udp",
+        "relayProtocol": null,
+        "currentRoundTripTime": 0,
+        "availableOutgoingBitrate": 300000
+      },
+      "errors": 0,
+      "errorSample": null,
+      "metricsSamplesInWindow": 12,
+      "containerCoresAvg": 0.7168,
+      "containerCoresMax": 0.9852,
+      "containerMemMaxMB": 444.5,
+      "chromeCoresAvg": 0.3516,
+      "gstCoresAvg": 0.261,
+      "gstCoresMax": 0.3587,
+      "chromeRssMB": 1140.5,
+      "gstRssMB": 115.8,
+      "signalRssMB": 32.3,
+      "xvfbCoresAvg": 0.059,
+      "xvfbRssMB": 93.3
+    }
+  ],
+  "baselines": {
+    "baseline": {
+      "wholeRun": {
+        "samples": 12,
+        "from": 1798359051571,
+        "to": 1798359062569,
+        "containerCoresAvg": 0.4835,
+        "containerCoresMax": 1.4727,
+        "containerMemAvgMB": 310.7,
+        "containerMemMaxMB": 315.6,
+        "categories": {
+          "chrome": {
+            "avgCores": 0.3999,
+            "maxCores": 0.9176,
+            "avgRssMB": 1324.8,
+            "maxRssMB": 1329.3,
+            "avgCount": 13.0
+          },
+          "gst": {
+            "avgCores": 0.0,
+            "maxCores": 0.0,
+            "avgRssMB": 0.0,
+            "maxRssMB": 0.0,
+            "avgCount": 0
+          },
+          "signal": {
+            "avgCores": 0.0008,
+            "maxCores": 0.01,
+            "avgRssMB": 31.5,
+            "maxRssMB": 31.6,
+            "avgCount": 1.0
+          },
+          "xvfb": {
+            "avgCores": 0.0333,
+            "maxCores": 0.0409,
+            "avgRssMB": 84.9,
+            "maxRssMB": 84.9,
+            "avgCount": 1.0
+          },
+          "desktop": {
+            "avgCores": 0.0008,
+            "maxCores": 0.01,
+            "avgRssMB": 21.6,
+            "maxRssMB": 21.6,
+            "avgCount": 3.0
+          },
+          "python-other": {
+            "avgCores": 0.0,
+            "maxCores": 0.0,
+            "avgRssMB": 0.0,
+            "maxRssMB": 0.0,
+            "avgCount": 0
+          },
+          "other": {
+            "avgCores": 0.0017,
+            "maxCores": 0.01,
+            "avgRssMB": 22.4,
+            "maxRssMB": 22.5,
+            "avgCount": 7.0
+          }
+        }
+      },
+      "cpuModel": "12th Gen Intel(R) Core(TM) i5-12400F",
+      "osCpus": 12,
+      "cpusLimit": 2.0,
+      "loadavg": [
+        0.82568359375,
+        0.80517578125,
+        0.3818359375
+      ]
+    }
+  },
+  "metricsMetadata": {
+    "baseline": {
+      "cpusLimit": 2.0,
+      "cpuModel": "12th Gen Intel(R) Core(TM) i5-12400F",
+      "osCpus": 12,
+      "seconds": 12.002,
+      "loadavg": [
+        0.82568359375,
+        0.80517578125,
+        0.3818359375
+      ]
+    },
+    "h264-15fps-1280x800": {
+      "cpusLimit": 2.0,
+      "cpuModel": "12th Gen Intel(R) Core(TM) i5-12400F",
+      "osCpus": 12,
+      "seconds": 20.002,
+      "loadavg": [
+        0.6533203125,
+        0.76806640625,
+        0.3779296875
+      ]
+    },
+    "vp8-15fps-1280x800": {
+      "cpusLimit": 2.0,
+      "cpuModel": "12th Gen Intel(R) Core(TM) i5-12400F",
+      "osCpus": 12,
+      "seconds": 278.886,
+      "loadavg": [
+        0.53271484375,
+        0.68408203125,
+        0.44970703125
+      ]
+    }
+  }
+}

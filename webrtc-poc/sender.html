@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RB-WEBRTC-POC sender</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #111318;
+        color: #e8ecf4;
+        font-family: "DejaVu Sans", "Liberation Sans", Arial, sans-serif;
+      }
+      /* Large marker panel. The receiver samples a pixel at (15%, 35%) of the
+         captured frame, which lands inside this panel once Chrome's own UI
+         (roughly the top 9% of the window) is accounted for. Keep that point
+         free of text/overlays. */
+      #marker {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 40vw;
+        height: 70vh;
+        background: #ff0000;
+        z-index: 10;
+        box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35);
+      }
+      #marker-label {
+        position: absolute;
+        left: 14px;
+        bottom: 12px;
+        padding: 6px 10px;
+        background: rgba(0, 0, 0, 0.55);
+        border-radius: 6px;
+        font: 700 20px/1.2 "DejaVu Sans Mono", Consolas, monospace;
+        color: #fff;
+      }
+      #panel {
+        position: fixed;
+        left: 41vw;
+        top: 0;
+        width: 59vw;
+        height: 100vh;
+        box-sizing: border-box;
+        padding: 22px 26px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        z-index: 5;
+      }
+      h1 {
+        margin: 0;
+        font-size: 26px;
+        letter-spacing: 0.2px;
+      }
+      .sub {
+        color: #9aa6bb;
+        font-size: 15px;
+        line-height: 1.35;
+      }
+      #clock {
+        font: 700 44px/1.1 "DejaVu Sans Mono", Consolas, monospace;
+        color: #8ff0b0;
+        letter-spacing: 1px;
+      }
+      #anim {
+        flex: 1;
+        width: 100%;
+        min-height: 180px;
+        border-radius: 12px;
+        background: #0b0d12;
+        border: 1px solid #2a3140;
+      }
+      #info {
+        font: 13px/1.5 "DejaVu Sans Mono", Consolas, monospace;
+        color: #9aa6bb;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="marker">
+      <div id="marker-label">MARKER state 0</div>
+    </div>
+    <div id="panel">
+      <h1>Remote Browser · WebRTC PoC sender</h1>
+      <div class="sub">
+        Headed Google Chrome on Xvfb :99 + fluxbox. Captured window-only via
+        GStreamer <code>ximagesrc xid=…</code> → encoder → <code>webrtcbin</code>.
+      </div>
+      <div id="clock">--:--:--.---</div>
+      <canvas id="anim"></canvas>
+      <div id="info">booting…</div>
+    </div>
+    <script>
+      (() => {
+        const params = new URLSearchParams(location.search);
+        const markerEnabled = params.get("marker") !== "0";
+        const animate = params.get("animation") !== "0";
+        const markerMs = Math.max(200, Number(params.get("markerMs") || 700));
+        const markerEl = document.getElementById("marker");
+        const markerLabel = document.getElementById("marker-label");
+        const clockEl = document.getElementById("clock");
+        const infoEl = document.getElementById("info");
+        const canvas = document.getElementById("anim");
+        const ctx = canvas.getContext("2d", { alpha: false });
+
+        let markerState = 0;
+        let markerSeq = 0;
+        let markersPosted = 0;
+        let markerErrors = 0;
+        let lastMarkerAt = 0;
+        let frames = 0;
+
+        function paintMarker() {
+          const color = markerState === 0 ? "#ff0000" : "#0000ff";
+          markerEl.style.background = color;
+          markerLabel.textContent = `MARKER state ${markerState}`;
+        }
+
+        function postMarker(state, ts, seq) {
+          fetch("/api/marker", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ state, ts, seq }),
+            keepalive: true,
+          })
+            .then(() => {
+              markersPosted += 1;
+            })
+            .catch(() => {
+              markerErrors += 1;
+            });
+        }
+
+        // Toggle the marker and record the timestamp *after* the style write in
+        // the same animation frame. The receiver measures when the decoded
+        // video pixel flips, so this gives a display-to-display latency estimate
+        // (pending capture/encode/decode and jitter buffering).
+        function scheduleToggle() {
+          if (!markerEnabled) return;
+          window.setTimeout(() => {
+            window.requestAnimationFrame(() => {
+              markerState = 1 - markerState;
+              paintMarker();
+              lastMarkerAt = Date.now();
+              markerSeq += 1;
+              postMarker(markerState, lastMarkerAt, markerSeq);
+              scheduleToggle();
+            });
+          }, markerMs);
+        }
+
+        function resizeCanvas() {
+          const rect = canvas.getBoundingClientRect();
+          const dpr = Math.min(2, window.devicePixelRatio || 1);
+          canvas.width = Math.max(2, Math.round(rect.width * dpr));
+          canvas.height = Math.max(2, Math.round(rect.height * dpr));
+        }
+
+        let lastAnimAt = 0;
+        function drawAnimation(now) {
+          frames += 1;
+          if (animate && now - lastAnimAt >= 16) {
+            lastAnimAt = now;
+            const w = canvas.width;
+            const h = canvas.height;
+            const t = now / 1000;
+            // A moving gradient plus several sweeping blocks: enough motion to
+            // exercise the capture + encoder path without being a benchmark.
+            const grad = ctx.createLinearGradient(0, 0, w, h);
+            grad.addColorStop(0, `hsl(${(t * 37) % 360} 70% 24%)`);
+            grad.addColorStop(0.5, `hsl(${(t * 53 + 120) % 360} 65% 34%)`);
+            grad.addColorStop(1, `hsl(${(t * 71 + 240) % 360} 70% 20%)`);
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, w, h);
+            for (let i = 0; i < 5; i += 1) {
+              const phase = t * (0.35 + i * 0.11) + i * 1.7;
+              const x = (Math.sin(phase) * 0.5 + 0.5) * (w - 90);
+              const y = (Math.cos(phase * 1.31 + i) * 0.5 + 0.5) * (h - 70);
+              ctx.fillStyle = `hsla(${(i * 67 + t * 40) % 360} 90% 62% / 0.85)`;
+              ctx.fillRect(x, y, 90 + i * 24, 46 + i * 8);
+            }
+            ctx.fillStyle = "rgba(255,255,255,0.9)";
+            ctx.font = `700 ${Math.round(h * 0.11)}px "DejaVu Sans Mono", monospace`;
+            ctx.fillText(`frame ${frames}`, 18, h - 20);
+          }
+          window.requestAnimationFrame(drawAnimation);
+        }
+
+        function tickClock() {
+          const now = Date.now();
+          const d = new Date(now);
+          const pad = (n, l = 2) => String(n).padStart(l, "0");
+          clockEl.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+          infoEl.textContent =
+            `url: ${location.href}\n` +
+            `viewport: ${window.innerWidth}x${window.innerHeight} (outer ${window.outerWidth}x${window.outerHeight})\n` +
+            `marker: state=${markerState} seq=${markerSeq} posted=${markersPosted} errors=${markerErrors}\n` +
+            `marker interval: ${markerMs} ms, animation: ${animate ? "on" : "off"}\n` +
+            `chrome: ${navigator.userAgent}`;
+        }
+
+        paintMarker();
+        resizeCanvas();
+        window.addEventListener("resize", resizeCanvas);
+        tickClock();
+        window.setInterval(tickClock, 100);
+        window.requestAnimationFrame(drawAnimation);
+        scheduleToggle();
+        window.__pocSender = {
+          get state() {
+            return { markerState, markerSeq, markersPosted, lastMarkerAt, frames };
+          },
+        };
+      })();
+    </script>
+  </body>
+</html>

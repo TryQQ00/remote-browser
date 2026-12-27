@@ -1,0 +1,91 @@
+{
+  "label": "h264-15fps-1280x800",
+  "startedAt": 1798359065936,
+  "endedAt": 1798359077979,
+  "stopReason": "viewer_disconnected",
+  "hello": {
+    "type": "hello",
+    "label": "h264-15fps-1280x800",
+    "codec": "h264",
+    "width": 1280,
+    "height": 800,
+    "fps": 15,
+    "bitrateKbps": 1500,
+    "capture": "window",
+    "durationSec": 12,
+    "markerEnabled": true,
+    "useDamage": true
+  },
+  "xid": 8388610,
+  "icePolicy": "all",
+  "turnServerCount": 0,
+  "offerSdpBytes": 789,
+  "answerSdpBytes": 623,
+  "events": [
+    {
+      "at": 1798359066009,
+      "event": "starting",
+      "codec": "h264",
+      "encoder": null,
+      "pipeline": "ximagesrc xid=8388610 use-damage=true show-pointer=false ! videorate max-rate=15 drop-only=true ! video/x-raw,framerate=15/1 ! queue leaky=downstream max-size-buffers=2 ! videoconvert ! videoscale ! video/x-raw,format=I420,width=1280,height=800,pixel-aspect-ratio=1/1 ! queue leaky=downstream max-size-buffers=2 ! x264enc tune=zerolatency speed-preset=ultrafast bitrate=1500 key-int-max=15 bframes=0 rc-lookahead=0 threads=1 byte-stream=true ! video/x-h264,profile=baseline,stream-format=byte-stream ! rtph264pay pt=96 mtu=1200 config-interval=-1 aggregate-mode=zero-latency ! application/x-rtp,media=video,encoding-name=H264,payload=96,clock-rate=90000 ! webrtcbin bundle-policy=max-bundle latency=0",
+      "xid": 8388610,
+      "capture": "window",
+      "ice_transport_policy": "all",
+      "turn_servers": 0
+    },
+    {
+      "at": 1798359066009,
+      "event": "ready",
+      "xid": 8388610,
+      "capture": "window"
+    },
+    {
+      "at": 1798359066149,
+      "event": "offer",
+      "sdp": "v=0\r\no=- 2356806094105524404 0 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-options:trickle\r\na=group:BUNDLE video0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=setup:actpass\r\na=ice-ufrag:Y+0wvag5PeNXTwd7mqIFvMZCUR0pR8Ap\r\na=ice-pwd:dfVEEgx6JG9y+N8umuDX2B/tFWfbr+Hz\r\na=rtcp-mux\r\na=rtcp-rsize\r\na=sendrecv\r\na=rtpmap:96 H264/90000\r\na=rtcp-fb:96 nack pli\r\na=rtcp-fb:96 ccm fir\r\na=rtcp-fb:96 transport-cc\r\na=framerate:15\r\na=fmtp:96 packetization-mode=1;sprop-parameter-sets=Z0LAINoBQBlsBagICAoAAAMAAgAAAwA9HjBlQA==,aM48gA==\r\na=ssrc:2573280049 msid:user329585743@host-d84ecd12 webrtctransceiver0\r\na=ssrc:2573280049 cname:user329585743@host-d84ecd12\r\na=mid:video0\r\na=fingerprint:sha-256 AF:53:6B:1A:E3:52:D8:AA:05:8F:52:A9:42:7E:70:3E:7A:8A:C2:A1:56:20:50:F3:71:1A:9F:11:2A:DF:EB:4B\r\na=rtcp-mux-only\r\n"
+    },
+    {
+      "at": 1798359066153,
+      "event": "local_candidate",
+      "candidate": "candidate:1 1 UDP 2015363327 172.18.0.2 47439 typ host",
+      "sdp_mline_index": 0
+    },
+    {
+      "at": 1798359066153,
+      "event": "local_candidate",
+      "candidate": "candidate:2 1 TCP 1015021823 172.18.0.2 9 typ host tcptype active",
+      "sdp_mline_index": 0
+    },
+    {
+      "at": 1798359066153,
+      "event": "local_candidate",
+      "candidate": "candidate:3 1 TCP 1010827519 172.18.0.2 43863 typ host tcptype passive",
+      "sdp_mline_index": 0
+    },
+    {
+      "at": 1798359066164,
+      "event": "state",
+      "connection_state": "connecting",
+      "ice_connection_state": "checking",
+      "ice_gathering_state": "gathering"
+    },
+    {
+      "at": 1798359066226,
+      "event": "state",
+      "connection_state": "connected",
+      "ice_connection_state": "completed",
+      "ice_gathering_state": "gathering"
+    },
+    {
+      "at": 1798359066353,
+      "event": "local_candidate",
+      "candidate": "",
+      "sdp_mline_index": 0
+    },
+    {
+      "at": 1798359077986,
+      "event": "stopped"
+    }
+  ],
+  "sidecarLog": "sidecar-h264-15fps-1280x800.log"
+}
