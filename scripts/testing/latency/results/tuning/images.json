@@ -1,0 +1,29 @@
+{
+    "capturedAt":  "2026-12-27T09:09:57.6490154Z",
+    "codeCommit":  "5c3723353626cbaee728098c3079943c72f307fb",
+    "note":  "e2e images are latest at capture time; tuning image was built in D:\\rb-tuning from 5c37233 with experiment-only overrides",
+    "tuningImage":  {
+                        "tag":  "remote-browser-agent:tuning",
+                        "id":  "sha256:2288741434a3b92ff9150d1a7787257b0b42821a8a46c6fecae7172eae9ef396",
+                        "created":  "2026-12-27T08:53:34.298524272Z",
+                        "size":  "4713991983"
+                    },
+    "e2eAgent":  {
+                     "tag":  "remote-browser-agent:e2e",
+                     "id":  "sha256:0cb5feede92055ae46fa8d8548e93cb69122ae30fe7c81e39b5e96dd87a42093",
+                     "created":  "2026-12-27T08:34:11.732312645Z",
+                     "size":  "4713989429"
+                 },
+    "e2eApp":  {
+                   "tag":  "remote-browser-app:e2e",
+                   "id":  "sha256:a33e60e94d270f6d88a81026951d08063cd68c9a8cb084111b29b55ca4fb896c",
+                   "created":  "2026-12-27T08:25:13.465731262Z",
+                   "size":  "516529947"
+               },
+    "e2eEgress":  {
+                      "tag":  "remote-browser-egress:e2e",
+                      "id":  "sha256:7847670a6e97681701e13fe20b7e6692e6f0f20598f22afb1813ff5e7fbcff6d",
+                      "created":  "2026-12-17T14:43:44.719235859Z",
+                      "size":  "313414171"
+                  }
+}

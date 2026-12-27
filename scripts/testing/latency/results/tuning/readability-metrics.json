@@ -1,0 +1,60 @@
+{
+  "crops": [
+    [
+      "session text",
+      [
+        34,
+        98,
+        476,
+        250
+      ]
+    ],
+    [
+      "input path text",
+      [
+        970,
+        98,
+        1412,
+        250
+      ]
+    ]
+  ],
+  "variants": {
+    "low q45/160": {
+      "staticPsnrVsHigh": 32.32,
+      "animatedPsnrVsHigh": 24.87,
+      "staticFileBytes": 480803,
+      "animatedFileBytes": 526523
+    },
+    "q52/70": {
+      "staticPsnrVsHigh": 33.32,
+      "animatedPsnrVsHigh": 24.7,
+      "staticFileBytes": 488214,
+      "animatedFileBytes": 537806
+    },
+    "q60/55": {
+      "staticPsnrVsHigh": 33.35,
+      "animatedPsnrVsHigh": 24.76,
+      "staticFileBytes": 512614,
+      "animatedFileBytes": 569014
+    },
+    "balanced q68/70": {
+      "staticPsnrVsHigh": 34.04,
+      "animatedPsnrVsHigh": 25.13,
+      "staticFileBytes": 546359,
+      "animatedFileBytes": 605397
+    },
+    "q68/50": {
+      "staticPsnrVsHigh": 34.04,
+      "animatedPsnrVsHigh": 25.08,
+      "staticFileBytes": 546359,
+      "animatedFileBytes": 595861
+    },
+    "high q84/40": {
+      "staticPsnrVsHigh": Infinity,
+      "animatedPsnrVsHigh": Infinity,
+      "staticFileBytes": 644404,
+      "animatedFileBytes": 693573
+    }
+  }
+}

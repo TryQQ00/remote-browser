@@ -213,6 +213,7 @@ Telegram-вход для них отключены. Опционально ад�
 - [Тестирование и фактические результаты](docs/testing.md)
 - [Оптимизация потока и мобильного ввода](docs/performance-optimization.md)
 - [Задержка ввода: методика и baseline](docs/latency-measurement.md)
+- [Тюнинг пресетов, JPEG и CPU-квоты](docs/latency-tuning.md)
 - [WebRTC: PoC и ограничения production](docs/webrtc-poc-notes.md)
 - [HTTP API и WebSocket-протокол](docs/api.md)
 - [Сторонние лицензии](docs/licenses.md)
