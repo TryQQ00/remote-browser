@@ -4,3 +4,7 @@ xlogo_pid=24
 signal_pid=25
 chrome_pid=34
 chrome_xid=8388610
+window_size=1600,1000
+emulate_viewport=1280x800
+cdp_hold_pid=198
+start_page=sender.html?animation=1&marker=1&markerMs=700&align=1

@@ -16,6 +16,18 @@ export POC_PORT="${POC_PORT:-8080}"
 export POC_RESULTS_DIR="${POC_RESULTS_DIR:-/results}"
 export POC_XID_FILE="${POC_XID_FILE:-/tmp/poc-chrome-xid}"
 export POC_DIR="${POC_DIR:-/opt/webrtc-poc}"
+# Follow-up experiment knobs (production parity by default):
+#   POC_WINDOW_SIZE       Chrome --window-size (default 1600,1000 like production)
+#   POC_EMULATE_VIEWPORT  if set (e.g. 1280x800), apply the production agent's
+#                         Emulation.setDeviceMetricsOverride via CDP after launch
+#   POC_START_PAGE        page/path loaded in Chrome (default sender page)
+POC_WINDOW_SIZE="${POC_WINDOW_SIZE:-1600,1000}"
+POC_EMULATE_VIEWPORT="${POC_EMULATE_VIEWPORT:-}"
+POC_START_PAGE="${POC_START_PAGE:-sender.html?animation=1&marker=1&markerMs=${POC_MARKER_MS:-700}}"
+case "$POC_START_PAGE" in
+  http://* | https://*) START_URL="$POC_START_PAGE" ;;
+  *) START_URL="http://127.0.0.1:${POC_PORT}/${POC_START_PAGE}" ;;
+esac
 POC_TOKEN="${POC_TOKEN:?POC_TOKEN must be set}"
 
 mkdir -p "$POC_RESULTS_DIR" /tmp/.X11-unix "$XDG_RUNTIME_DIR"
@@ -83,14 +95,14 @@ google-chrome-stable \
   --remote-debugging-port=9222 \
   --remote-allow-origins='*' \
   --window-position=0,0 \
-  --window-size=1600,1000 \
+  --window-size="$POC_WINDOW_SIZE" \
   --no-first-run \
   --no-default-browser-check \
   --password-store=basic \
   --disable-dev-shm-usage \
   --no-sandbox \
   --test-type \
-  "http://127.0.0.1:${POC_PORT}/sender.html?animation=1&marker=1&markerMs=${POC_MARKER_MS:-700}" \
+  "$START_URL" \
   >/tmp/chrome.log 2>&1 &
 CHROME_PID=$!
 echo "$CHROME_PID" >/tmp/poc-chrome.pid
@@ -105,6 +117,43 @@ if ! curl -fsS http://127.0.0.1:9222/json/version >/dev/null 2>&1; then
   echo "[sender] Chrome DevTools endpoint did not become ready" >&2
   tail -40 /tmp/chrome.log >&2 || true
   exit 1
+fi
+
+# Production parity: the agent pins the page viewport to 1280x800 inside the
+# larger Chrome window. Emulation is applied before any signalling so the
+# alignment/crop experiment sees the same layout as production.
+if [ -n "$POC_EMULATE_VIEWPORT" ]; then
+  echo "[sender] applying CDP Emulation.setDeviceMetricsOverride=$POC_EMULATE_VIEWPORT"
+  # Emulation.setDeviceMetricsOverride is scoped to the CDP session that set
+  # it: when that session closes, Chrome drops the override and the page
+  # reverts to the natural window viewport. Production keeps a Playwright
+  # CDPSession open per tab, so hold a helper session open for the lifetime of
+  # this PoC container (like the agent holding its session).
+  rm -f "$POC_RESULTS_DIR/cdp-viewport.json"
+  python3 "$POC_DIR/scripts/cdp_control.py" \
+    --emulate "$POC_EMULATE_VIEWPORT" \
+    --metrics \
+    --wait-ms 300 \
+    --wait-ready-ms 8000 \
+    --hold-seconds -1 \
+    --json-out "$POC_RESULTS_DIR/cdp-viewport.json" \
+    >/tmp/cdp-viewport.log 2>&1 &
+  CDP_HOLD_PID=$!
+  i=0
+  while [ "$i" -lt 80 ] && [ ! -s "$POC_RESULTS_DIR/cdp-viewport.json" ]; do
+    i=$((i + 1))
+    sleep 0.2
+    if ! kill -0 "$CDP_HOLD_PID" 2>/dev/null; then
+      break
+    fi
+  done
+  if [ ! -s "$POC_RESULTS_DIR/cdp-viewport.json" ]; then
+    echo "[sender] CDP viewport emulation failed" >&2
+    cat /tmp/cdp-viewport.log >&2 || true
+    exit 1
+  fi
+  cp /tmp/cdp-viewport.log "$POC_RESULTS_DIR/cdp-viewport.log" 2>/dev/null || true
+  echo "[sender] viewport emulation held open (pid=${CDP_HOLD_PID})"
 fi
 
 # Resolve the visible Chrome top-level window (XID). Capturing this window is
@@ -126,14 +175,16 @@ echo "[sender] chrome pid=${CHROME_PID} xid=${XID}"
 
 # Wait until the sender page is alive (the marker loop posts to /api/marker)
 # so capture tests start on rendered content rather than about:blank.
-i=0
-while [ "$i" -lt 100 ]; do
-  if curl -fsS -H "x-poc-token: ${POC_TOKEN}" "http://127.0.0.1:${POC_PORT}/api/markers" 2>/dev/null | grep -q '"state"'; then
-    break
-  fi
-  i=$((i + 1))
-  sleep 0.2
-done
+if [ "${POC_SKIP_MARKER_READY:-0}" != "1" ]; then
+  i=0
+  while [ "$i" -lt 100 ]; do
+    if curl -fsS -H "x-poc-token: ${POC_TOKEN}" "http://127.0.0.1:${POC_PORT}/api/markers" 2>/dev/null | grep -q '"state"'; then
+      break
+    fi
+    i=$((i + 1))
+    sleep 0.2
+  done
+fi
 sleep 1
 touch /tmp/poc-ready
 
@@ -144,6 +195,10 @@ touch /tmp/poc-ready
   echo "signal_pid=${SIGNAL_PID}"
   echo "chrome_pid=${CHROME_PID}"
   echo "chrome_xid=${XID}"
+  echo "window_size=${POC_WINDOW_SIZE}"
+  echo "emulate_viewport=${POC_EMULATE_VIEWPORT:-none}"
+  echo "cdp_hold_pid=${CDP_HOLD_PID:-none}"
+  echo "start_page=${POC_START_PAGE}"
 } >"$POC_RESULTS_DIR/sender-pids.txt"
 cp /tmp/poc-chrome.pid "$POC_RESULTS_DIR/chrome.pid" 2>/dev/null || true
 python3 "$POC_DIR/scripts/find_chrome_window.py" --pid "$CHROME_PID" --title 'RB-WEBRTC-POC' --wait-seconds 2 --json \
@@ -156,7 +211,7 @@ xwininfo -id "$XID" >"$POC_RESULTS_DIR/chrome-window-xwininfo.txt" 2>&1 || true
 echo "[sender] ready (xid=${XID})"
 
 cleanup() {
-  kill "$SIGNAL_PID" "$CHROME_PID" "$XLOGO_PID" "$FLUXBOX_PID" "$XVFB_PID" 2>/dev/null || true
+  kill "${CDP_HOLD_PID:-}" "$SIGNAL_PID" "$CHROME_PID" "$XLOGO_PID" "$FLUXBOX_PID" "$XVFB_PID" 2>/dev/null || true
 }
 trap cleanup TERM INT
 

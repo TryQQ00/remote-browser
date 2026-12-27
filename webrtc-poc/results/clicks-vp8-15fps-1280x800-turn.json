@@ -1,0 +1,128 @@
+{
+  "timestamp": 1798363977956,
+  "target": {
+    "id": "1A23CACF4EC4454EB23D0845A2F0E3D9",
+    "url": "http://127.0.0.1:8080/sender.html?animation=1&marker=1&markerMs=700&align=1",
+    "title": "RB-WEBRTC-POC sender"
+  },
+  "page": {
+    "inner": [
+      1280,
+      800
+    ],
+    "outer": [
+      1600,
+      1000
+    ],
+    "dpr": 1,
+    "url": "http://127.0.0.1:8080/sender.html?animation=1&marker=1&markerMs=700&align=1",
+    "title": "RB-WEBRTC-POC sender",
+    "screen": [
+      1920,
+      1080
+    ],
+    "senderState": {
+      "markerState": 0,
+      "markerSeq": 8,
+      "markersPosted": 8,
+      "lastMarkerAt": 1798363977269,
+      "frames": 360,
+      "alignEnabled": true,
+      "viewport": [
+        1280,
+        800
+      ],
+      "clicks": []
+    }
+  },
+  "layoutMetrics": {
+    "cssLayoutViewport": {
+      "pageX": 0,
+      "pageY": 0,
+      "clientWidth": 1280,
+      "clientHeight": 800
+    },
+    "cssVisualViewport": {
+      "offsetX": 0,
+      "offsetY": 0,
+      "pageX": 0,
+      "pageY": 0,
+      "clientWidth": 1280,
+      "clientHeight": 800,
+      "scale": 1,
+      "zoom": 1
+    },
+    "cssContentSize": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800
+    }
+  },
+  "browserWindow": {
+    "windowId": 1547675030,
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "width": 1600,
+      "height": 1000,
+      "windowState": "normal"
+    }
+  },
+  "clicksDispatched": [
+    {
+      "x": 320.0,
+      "y": 240.0
+    },
+    {
+      "x": 640.0,
+      "y": 400.0
+    },
+    {
+      "x": 960.0,
+      "y": 400.0
+    },
+    {
+      "x": 1200.0,
+      "y": 700.0
+    }
+  ],
+  "senderState": {
+    "markerState": 0,
+    "markerSeq": 10,
+    "markersPosted": 10,
+    "lastMarkerAt": 1798363978719,
+    "frames": 416,
+    "alignEnabled": true,
+    "viewport": [
+      1280,
+      800
+    ],
+    "clicks": [
+      {
+        "x": 320,
+        "y": 240,
+        "at": 1798363977970,
+        "pointerType": "mouse"
+      },
+      {
+        "x": 640,
+        "y": 400,
+        "at": 1798363978104,
+        "pointerType": "mouse"
+      },
+      {
+        "x": 960,
+        "y": 400,
+        "at": 1798363978237,
+        "pointerType": "mouse"
+      },
+      {
+        "x": 1200,
+        "y": 700,
+        "at": 1798363978370,
+        "pointerType": "mouse"
+      }
+    ]
+  }
+}

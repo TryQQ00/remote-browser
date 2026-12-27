@@ -1,0 +1,3 @@
+﻿/rb-webrtc-poc-sender networks=rb-webrtc-poc-turn=172.18.0.3 
+/rb-webrtc-poc-receiver networks=rb-webrtc-poc-viewer=172.19.0.3 
+/rb-webrtc-poc-turn networks=rb-webrtc-poc-turn=172.18.0.2 rb-webrtc-poc-viewer=172.19.0.2 

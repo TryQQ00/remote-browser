@@ -1,0 +1,101 @@
+{
+  "label": "vp8-15fps-1280x800-turn-isolated",
+  "startedAt": 1798364021870,
+  "endedAt": 1798364033999,
+  "stopReason": "viewer_disconnected",
+  "hello": {
+    "type": "hello",
+    "label": "vp8-15fps-1280x800-turn-isolated",
+    "codec": "vp8",
+    "width": 1280,
+    "height": 800,
+    "fps": 15,
+    "bitrateKbps": 1500,
+    "capture": "window",
+    "durationSec": 12,
+    "markerEnabled": true,
+    "useDamage": true
+  },
+  "xid": 8388610,
+  "impl": "gst",
+  "icePolicy": "relay",
+  "turnServerCount": 1,
+  "sidecarTurnServerCount": 1,
+  "crop": {
+    "left": 4,
+    "top": 87,
+    "right": 316,
+    "bottom": 113
+  },
+  "windowSize": "1600,1000",
+  "emulateViewport": "1280x800",
+  "localCandidateTypes": {
+    "relay": 1
+  },
+  "remoteCandidateTypes": {
+    "relay": 1
+  },
+  "offerSdpBytes": 686,
+  "answerSdpBytes": 540,
+  "events": [
+    {
+      "at": 1798364022160,
+      "event": "starting",
+      "codec": "vp8",
+      "encoder": null,
+      "pipeline": "ximagesrc xid=8388610 use-damage=true show-pointer=false\nvideocrop left=4 top=87 right=316 bottom=113\nvideorate max-rate=15 drop-only=true\nvideo/x-raw,framerate=15/1\nqueue leaky=downstream max-size-buffers=2\nvideoconvert\nvideoscale\nvideo/x-raw,format=I420,width=1280,height=800,pixel-aspect-ratio=1/1\nqueue leaky=downstream max-size-buffers=2\nvp8enc deadline=1 cpu-used=8 target-bitrate=1500000 keyframe-max-dist=15 end-usage=cbr lag-in-frames=0 auto-alt-ref=false threads=1 static-threshold=100\nrtpvp8pay pt=96 mtu=1200 picture-id-mode=15-bit\napplication/x-rtp,media=video,encoding-name=VP8,payload=96,clock-rate=90000\nwebrtcbin bundle-policy=max-bundle latency=0",
+      "xid": 8388610,
+      "capture": "window",
+      "ice_transport_policy": "relay",
+      "turn_servers": 1,
+      "crop": {
+        "left": 4,
+        "top": 87,
+        "right": 316,
+        "bottom": 113
+      }
+    },
+    {
+      "at": 1798364022161,
+      "event": "ready",
+      "xid": 8388610,
+      "capture": "window"
+    },
+    {
+      "at": 1798364022496,
+      "event": "offer",
+      "sdp": "v=0\r\no=- 441204961274603114 0 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-options:trickle\r\na=group:BUNDLE video0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=setup:actpass\r\na=ice-ufrag:beepTKuhpFqCCNixZWAYi3+UnHbkksn9\r\na=ice-pwd:u6ToeLbLwsCpwSalSuDr/3ToY/iwHw2C\r\na=rtcp-mux\r\na=rtcp-rsize\r\na=sendrecv\r\na=rtpmap:96 VP8/90000\r\na=rtcp-fb:96 nack pli\r\na=rtcp-fb:96 ccm fir\r\na=rtcp-fb:96 transport-cc\r\na=framerate:15\r\na=ssrc:3818232992 msid:user2931113016@host-f7f69496 webrtctransceiver0\r\na=ssrc:3818232992 cname:user2931113016@host-f7f69496\r\na=mid:video0\r\na=fingerprint:sha-256 3C:15:36:67:BC:6F:50:CA:3A:5B:75:AF:A1:3C:FC:1A:9B:6C:4D:F4:62:0D:B0:74:F1:69:B6:D5:D3:16:C4:F4\r\na=rtcp-mux-only\r\n"
+    },
+    {
+      "at": 1798364022518,
+      "event": "local_candidate",
+      "candidate": "candidate:4 1 UDP 505413887 172.18.0.2 49197 typ relay raddr 172.18.0.3 rport 34512",
+      "sdp_mline_index": 0
+    },
+    {
+      "at": 1798364022537,
+      "event": "local_candidate",
+      "candidate": "",
+      "sdp_mline_index": 0
+    },
+    {
+      "at": 1798364022575,
+      "event": "state",
+      "connection_state": "connecting",
+      "ice_connection_state": "checking",
+      "ice_gathering_state": "complete"
+    },
+    {
+      "at": 1798364022641,
+      "event": "state",
+      "connection_state": "connected",
+      "ice_connection_state": "completed",
+      "ice_gathering_state": "complete"
+    },
+    {
+      "at": 1798364034010,
+      "event": "stopped"
+    }
+  ],
+  "sidecarLog": "sidecar-vp8-15fps-1280x800-turn-isolated.log"
+}

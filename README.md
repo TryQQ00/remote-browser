@@ -215,6 +215,7 @@ Telegram-вход для них отключены. Опционально ад�
 - [Задержка ввода: методика и baseline](docs/latency-measurement.md)
 - [Тюнинг пресетов, JPEG и CPU-квоты](docs/latency-tuning.md)
 - [WebRTC: PoC и ограничения production](docs/webrtc-poc-notes.md)
+- [WebRTC: follow-up по viewport/TURN и план интеграции](docs/webrtc-integration-plan.md)
 - [HTTP API и WebSocket-протокол](docs/api.md)
 - [Сторонние лицензии](docs/licenses.md)
 

@@ -6,6 +6,16 @@
 профили, секреты и контейнеры не изменялись. PoC создаёт только ресурсы
 `rb-webrtc-poc-*` на локальном Docker Desktop.
 
+> **Follow-up 27.12.2026:** оба ключевых локальных блокера закрыты —
+> выравнивание захвата по странице (кроп `4,87,316,113` для окна 1600x1000 и
+> viewport 1280x800, ошибка кликов 0.5 px) и relay-only TURN (coturn 4.7.0,
+> короткоживущие HMAC-креды, H.264/VP8, relay→relay, в т.ч. на раздельных
+> сетях отправителя/получателя). Production-блокеры (TURN на VPS, динамический
+> `resize`/мобильная клавиатура, CPU 4 vCPU, реальные страницы/клиенты,
+> read-only/seccomp) остаются. Итоги, замеры, дизайн флагов и чеклист canary:
+> [`webrtc-integration-plan.md`](webrtc-integration-plan.md), сырые данные:
+> [`../webrtc-poc/results/turn-followup-summary.md`](../webrtc-poc/results/turn-followup-summary.md).
+
 **Итог:** транспорт технически работает (реальный Chrome-приёмник рисует
 кадры H.264 и VP8, захват только окна Chrome подтверждён), но для
 production остаются три блокера: обязательный TURN для изолированной
@@ -689,13 +699,18 @@ steal на VPS не учтены.
 
 **Блокеры для production (по убыванию):**
 
-1. **TURN/сеть**: нет TURN; UFW открывает только 22/80/443; browser-N
-   изолирован. Нужны coturn + media-сети + порты/UFW + креды + relay-only
-   + проверка both-relay и `denied-peer-ip`. Локально не тестировалось.
-2. **Capture ↔ viewport ↔ input**: окно 1600x1000 включает Chrome UI; ввод
-   рассчитан на 1280x800 страницу. Нужно решение: кроп до страницы или
-   CDP→WebRTC, либо маппинг; проверить на production-агенте с CDP-эмуляцией
-   и реальными страницами. Popups/меню.
+1. **TURN/сеть**: локально relay-only TURN проверен (coturn 4.7.0, HMAC,
+   relay→relay, H.264/VP8, общий bridge и раздельные сети; см. follow-up).
+   Production-блокер остаётся: нет развёрнутого TURN; UFW открывает только
+   22/80/443; нужны coturn + media-сети + порты/UFW + TLS/`external-ip` +
+   проверка `denied-peer-ip` на реальном relay-to-relay и нагрузочный тест.
+2. **Capture ↔ viewport ↔ input**: локально кроп до страницы проверен для
+   фиксированного viewport 1280x800 (и геометрия 1000x700): окно 1600x1000,
+   страница `(4,87)–(1283,886)`, кроп `4,87,316,113`, ошибка кликов 0.5 px.
+   Остаётся production-проверка: UI шлёт динамический `resize` (320–1920 ×
+   240–1200), мобильная клавиатура, viewport больше natural-области окна,
+   реальные страницы/попапы/меню; нужно зафиксировать viewport, пересобирать
+   поток или откатываться на JPEG.
 3. **CPU**: 4 vCPU, load ~12.6 уже сейчас; 5 WebRTC-потоков, вероятно, не
    помещаются; нужен canary/нагрузочный тест и, возможно, 8 vCPU или
    снижение fps/разрешения. Лимит 0.75 CPU/слот не проверен.
@@ -753,6 +768,12 @@ read-only analysis TURN-топологии и конфигов (не запус�
 
 ## 13. Ссылки и доказательства
 
+- [`webrtc-integration-plan.md`](webrtc-integration-plan.md) — **follow-up
+  27.12.2026:** выравнивание захвата/кроп, relay-only TURN, остаточные
+  блокеры, дизайн `WEBRTC_STREAM`, чеклист canary на одном слоте.
+- [`../webrtc-poc/results/turn-followup-summary.md`](../webrtc-poc/results/turn-followup-summary.md)
+  — сводные замеры follow-up (H.264/VP8 × shared/isolated TURN, CPU, TURN
+  bandwidth, snapshot alignment, coturn allocations).
 - [`webrtc-poc/README.md`](../webrtc-poc/README.md) — как запустить, карта
   файлов, ограничения, найденные грабли.
 - [`webrtc-poc/results/summary.md`](../webrtc-poc/results/summary.md) —

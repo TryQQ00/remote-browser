@@ -13,6 +13,7 @@ stdin commands:
   {"cmd":"start","xid":123,"codec":"h264"|"vp8","encoder":"x264"|"openh264"|"vp8",
    "width":1280,"height":800,"fps":15,"bitrate_kbps":1500,
    "capture":"window"|"root","use_damage":true,
+   "crop":{"left":0,"top":91,"right":320,"bottom":109},
    "stun_server":"stun://host:3478"|"",
    "turn_servers":["turn://user:pass@host:3478?transport=udp"],
    "ice_transport_policy":"all"|"relay"}
@@ -102,6 +103,7 @@ class Sender:
         self.offer_started = False
         self.started_at: float | None = None
         self.settings: dict[str, Any] = {}
+        self.crop: dict[str, int] | None = None
         self.pipeline_description = ""
         self.stopping = False
         self._stopped_sent = False
@@ -125,6 +127,14 @@ class Sender:
         ice_policy = settings.get("ice_transport_policy", "all")
         stun_server = settings.get("stun_server") or _DEFAULT_STUN
         turn_servers = settings.get("turn_servers") or []
+        crop = {
+            key: int((settings.get("crop") or {}).get(key, 0))
+            for key in ("left", "top", "right", "bottom")
+        }
+        if any(value < 0 for value in crop.values()):
+            raise RuntimeError(f"crop values must be >= 0, got {crop}")
+        has_crop = any(value > 0 for value in crop.values())
+        self.crop = crop if has_crop else None
 
         if capture == "root":
             xid = 0
@@ -140,6 +150,26 @@ class Sender:
             xid=xid,
             use_damage=use_damage,
             show_pointer=False,
+        )
+        # The page viewport does not necessarily start at the X11 window's top
+        # left corner: Chrome's tabs/address bar (and any unused part of a
+        # larger window) are above/right of it. Crop before rate/scale so the
+        # encoded frame is exactly the page rectangle at 1:1 pixels; videoscale
+        # then becomes a pass-through if crop yields width x height.
+        crop_el = None
+        if has_crop:
+            crop_el = make(
+                "crop",
+                "videocrop",
+                left=crop["left"],
+                top=crop["top"],
+                right=crop["right"],
+                bottom=crop["bottom"],
+            )
+        crop_desc = (
+            f"videocrop left={crop['left']} top={crop['top']} right={crop['right']} bottom={crop['bottom']}"
+            if has_crop
+            else ""
         )
         # videorate with max-rate drops excess damage-driven frames without
         # duplicating when the screen is static (important for CPU on idle pages).
@@ -207,6 +237,7 @@ class Sender:
             )
             chain = [
                 src,
+                *([crop_el] if crop_el is not None else []),
                 rate,
                 src_caps,
                 in_queue,
@@ -222,6 +253,7 @@ class Sender:
             self.pipeline_description = " ! ".join(
                 [
                     f"ximagesrc xid={xid} use-damage={str(use_damage).lower()} show-pointer=false",
+                    *([crop_desc] if crop_desc else []),
                     f"videorate max-rate={fps} drop-only=true",
                     f"video/x-raw,framerate={fps}/1",
                     "queue leaky=downstream max-size-buffers=2",
@@ -270,6 +302,7 @@ class Sender:
             )
             chain = [
                 src,
+                *([crop_el] if crop_el is not None else []),
                 rate,
                 src_caps,
                 in_queue,
@@ -284,6 +317,7 @@ class Sender:
             self.pipeline_description = "\n".join(
                 [
                     f"ximagesrc xid={xid} use-damage={str(use_damage).lower()} show-pointer=false",
+                    *([crop_desc] if crop_desc else []),
                     f"videorate max-rate={fps} drop-only=true",
                     f"video/x-raw,framerate={fps}/1",
                     "queue leaky=downstream max-size-buffers=2",
@@ -349,6 +383,7 @@ class Sender:
                 "capture": self.settings.get("capture", "window"),
                 "ice_transport_policy": self.settings.get("ice_transport_policy", "all"),
                 "turn_servers": len(self.settings.get("turn_servers") or []),
+                "crop": self.crop,
             }
         )
         result = self.pipeline.set_state(Gst.State.PLAYING)

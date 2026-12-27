@@ -1,0 +1,688 @@
+{
+  "label": "vp8-15fps-1280x800-turn",
+  "reason": "duration_elapsed",
+  "params": {
+    "codec": "vp8",
+    "width": 1280,
+    "height": 800,
+    "fps": 15,
+    "bitrateKbps": 1500,
+    "durationSec": 12,
+    "capture": "window",
+    "markerEnabled": true,
+    "useDamage": true,
+    "encoder": null
+  },
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "hardwareConcurrency": 12,
+  "startedAt": 1798363975031,
+  "finishedAt": 1798363987393,
+  "firstFrameAt": 1798363976287,
+  "firstFrameCallbackAt": 1798363975935,
+  "remoteOfferAt": 1798363975783,
+  "answerSentAt": 1798363975790,
+  "iceConnectedAt": 1798363975916,
+  "durationMs": 12362,
+  "timeToFirstFrameMs": 1256,
+  "timeOfferToFirstFrameMs": 504,
+  "connectionStates": [
+    {
+      "name": "signaling",
+      "state": "have-remote-offer",
+      "at": 1798363975785
+    },
+    {
+      "name": "signaling",
+      "state": "stable",
+      "at": 1798363975790
+    },
+    {
+      "name": "iceGathering",
+      "state": "gathering",
+      "at": 1798363975790
+    },
+    {
+      "name": "iceConnection",
+      "state": "checking",
+      "at": 1798363975855
+    },
+    {
+      "name": "connection",
+      "state": "connecting",
+      "at": 1798363975856
+    },
+    {
+      "name": "iceGathering",
+      "state": "complete",
+      "at": 1798363975915
+    },
+    {
+      "name": "iceConnection",
+      "state": "connected",
+      "at": 1798363975916
+    },
+    {
+      "name": "connection",
+      "state": "connected",
+      "at": 1798363975922
+    }
+  ],
+  "iceServers": [
+    {
+      "urls": [
+        "turn:rb-webrtc-poc-turn:3478?transport=udp"
+      ],
+      "hasCredentials": true
+    }
+  ],
+  "iceTransportPolicy": "relay",
+  "localCandidateTypes": {
+    "relay": 1
+  },
+  "remoteCandidateTypes": {
+    "relay": 1
+  },
+  "policyViolations": [],
+  "selectedCandidatePair": {
+    "localType": "relay",
+    "remoteType": "relay",
+    "protocol": "udp",
+    "relayProtocol": "udp",
+    "currentRoundTripTime": 0.001,
+    "availableOutgoingBitrate": 300000
+  },
+  "video": {
+    "videoWidth": 1280,
+    "videoHeight": 800,
+    "readyState": 4,
+    "currentTime": 11.490817,
+    "paused": false
+  },
+  "stats": {
+    "available": true,
+    "samples": 24,
+    "windowMs": 11107,
+    "framesDecodedTotal": 176,
+    "framesDecodedInWindow": 166,
+    "avgFpsInWindow": 14.945529846043037,
+    "bytesReceivedTotal": 1966451,
+    "bytesInWindow": 1899472,
+    "avgBitrateKbps": 1368.126046637256,
+    "packetsLost": 0,
+    "packetsReceived": 1737,
+    "jitter": 0.004,
+    "framesDropped": 0,
+    "keyFramesDecoded": 12,
+    "pliCount": 0,
+    "nackCount": 0,
+    "freezeCount": 0,
+    "totalDecodeTime": 0.45494999999999997,
+    "totalInterFrameDelay": 11.424,
+    "jitterBufferDelay": 1.354924,
+    "jitterBufferEmittedCount": 176,
+    "avgJitterBufferDelayMs": 7.6984318181818185,
+    "avgDecodeMsPerFrame": 2.584943181818182,
+    "avgInterFrameDelayMs": 64.9090909090909,
+    "codec": "video/VP8",
+    "codecPayloadType": 96,
+    "frameWidth": 1280,
+    "frameHeight": 800,
+    "selectedCandidatePair": {
+      "localType": "relay",
+      "remoteType": "relay",
+      "protocol": "udp",
+      "relayProtocol": "udp",
+      "currentRoundTripTime": 0.001,
+      "availableOutgoingBitrate": 300000
+    },
+    "firstSample": {
+      "t": 1798363976287,
+      "bytes": 66979,
+      "frames": 10,
+      "fps": 28,
+      "packetsLost": 0,
+      "packetsReceived": 60,
+      "jitter": 0.01,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.026985,
+      "jbDelay": 0.034083999999999996,
+      "jbEmitted": 10,
+      "codec": "video/VP8"
+    },
+    "lastSample": {
+      "t": 1798363987394,
+      "bytes": 1966451,
+      "frames": 176,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 1737,
+      "jitter": 0.004,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.45494999999999997,
+      "jbDelay": 1.354924,
+      "jbEmitted": 176,
+      "codec": "video/VP8"
+    }
+  },
+  "statsSamples": [
+    {
+      "t": 1798363976287,
+      "bytes": 66979,
+      "frames": 10,
+      "fps": 28,
+      "packetsLost": 0,
+      "packetsReceived": 60,
+      "jitter": 0.01,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.026985,
+      "jbDelay": 0.034083999999999996,
+      "jbEmitted": 10,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363976788,
+      "bytes": 128896,
+      "frames": 17,
+      "fps": 20,
+      "packetsLost": 0,
+      "packetsReceived": 117,
+      "jitter": 0.008,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.044606,
+      "jbDelay": 0.036559999999999995,
+      "jbEmitted": 17,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363977289,
+      "bytes": 182243,
+      "frames": 25,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 167,
+      "jitter": 0.005,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.061085,
+      "jbDelay": 0.09598799999999999,
+      "jbEmitted": 25,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363977787,
+      "bytes": 277404,
+      "frames": 32,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 249,
+      "jitter": 0.005,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.081384,
+      "jbDelay": 0.108454,
+      "jbEmitted": 32,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363978288,
+      "bytes": 342452,
+      "frames": 40,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 307,
+      "jitter": 0.004,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.097066,
+      "jbDelay": 0.156086,
+      "jbEmitted": 40,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363978787,
+      "bytes": 447595,
+      "frames": 47,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 399,
+      "jitter": 0.004,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.11570899999999999,
+      "jbDelay": 0.187889,
+      "jbEmitted": 47,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363979287,
+      "bytes": 513496,
+      "frames": 55,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 457,
+      "jitter": 0.004,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.13217399999999999,
+      "jbDelay": 0.24717399999999998,
+      "jbEmitted": 55,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363979787,
+      "bytes": 633655,
+      "frames": 62,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 562,
+      "jitter": 0.003,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.151635,
+      "jbDelay": 0.27649,
+      "jbEmitted": 62,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363980286,
+      "bytes": 710861,
+      "frames": 70,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 632,
+      "jitter": 0.003,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.169586,
+      "jbDelay": 0.33386099999999996,
+      "jbEmitted": 70,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363980787,
+      "bytes": 810814,
+      "frames": 77,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 719,
+      "jitter": 0.003,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.189024,
+      "jbDelay": 0.36856,
+      "jbEmitted": 77,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363981287,
+      "bytes": 883876,
+      "frames": 85,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 785,
+      "jitter": 0.004,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.208095,
+      "jbDelay": 0.39662,
+      "jbEmitted": 85,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363981786,
+      "bytes": 995434,
+      "frames": 92,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 881,
+      "jitter": 0.004,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.224914,
+      "jbDelay": 0.45391899999999996,
+      "jbEmitted": 92,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363982286,
+      "bytes": 1059922,
+      "frames": 100,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 938,
+      "jitter": 0.005,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.24395799999999998,
+      "jbDelay": 0.494382,
+      "jbEmitted": 100,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363982787,
+      "bytes": 1176940,
+      "frames": 107,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 1039,
+      "jitter": 0.005,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.264434,
+      "jbDelay": 0.552422,
+      "jbEmitted": 107,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363983287,
+      "bytes": 1259062,
+      "frames": 115,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 1111,
+      "jitter": 0.004,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.284798,
+      "jbDelay": 0.616827,
+      "jbEmitted": 115,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363983787,
+      "bytes": 1373199,
+      "frames": 122,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 1211,
+      "jitter": 0.004,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.30915899999999996,
+      "jbDelay": 0.680877,
+      "jbEmitted": 122,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363984286,
+      "bytes": 1441646,
+      "frames": 130,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 1272,
+      "jitter": 0.004,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.327032,
+      "jbDelay": 0.758702,
+      "jbEmitted": 130,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363984787,
+      "bytes": 1551875,
+      "frames": 137,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 1369,
+      "jitter": 0.005,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.343777,
+      "jbDelay": 0.8615079999999999,
+      "jbEmitted": 137,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363985287,
+      "bytes": 1632710,
+      "frames": 144,
+      "fps": 14,
+      "packetsLost": 0,
+      "packetsReceived": 1441,
+      "jitter": 0.004,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.35872699999999996,
+      "jbDelay": 0.9752959999999999,
+      "jbEmitted": 144,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363985787,
+      "bytes": 1732292,
+      "frames": 152,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 1528,
+      "jitter": 0.005,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.381078,
+      "jbDelay": 1.073164,
+      "jbEmitted": 152,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363986287,
+      "bytes": 1813114,
+      "frames": 159,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 1601,
+      "jitter": 0.005,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.401321,
+      "jbDelay": 1.146872,
+      "jbEmitted": 159,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363986788,
+      "bytes": 1895766,
+      "frames": 167,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 1673,
+      "jitter": 0.005,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.426411,
+      "jbDelay": 1.253672,
+      "jbEmitted": 167,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363987286,
+      "bytes": 1959551,
+      "frames": 174,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 1731,
+      "jitter": 0.005,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.449075,
+      "jbDelay": 1.33308,
+      "jbEmitted": 174,
+      "codec": "video/VP8"
+    },
+    {
+      "t": 1798363987394,
+      "bytes": 1966451,
+      "frames": 176,
+      "fps": 15,
+      "packetsLost": 0,
+      "packetsReceived": 1737,
+      "jitter": 0.004,
+      "width": 1280,
+      "height": 800,
+      "decodeMs": 0.45494999999999997,
+      "jbDelay": 1.354924,
+      "jbEmitted": 176,
+      "codec": "video/VP8"
+    }
+  ],
+  "markers": {
+    "enabled": true,
+    "senderMarkersInWindow": 19,
+    "detectedTransitions": 17,
+    "matchedTransitions": 17,
+    "latencyMs": {
+      "min": 100,
+      "p50": 149,
+      "p95": 836,
+      "max": 836,
+      "mean": 183.11764705882354
+    },
+    "clockOffsetMs": 0,
+    "clockRttMs": 2,
+    "matches": [
+      {
+        "state": 1,
+        "detectedAt": 1798363975955,
+        "senderAt": 1798363975119,
+        "latencyMs": 836
+      },
+      {
+        "state": 0,
+        "detectedAt": 1798363976088,
+        "senderAt": 1798363975836,
+        "latencyMs": 252
+      },
+      {
+        "state": 1,
+        "detectedAt": 1798363976702,
+        "senderAt": 1798363976552,
+        "latencyMs": 150
+      },
+      {
+        "state": 0,
+        "detectedAt": 1798363977369,
+        "senderAt": 1798363977269,
+        "latencyMs": 100
+      },
+      {
+        "state": 1,
+        "detectedAt": 1798363978102,
+        "senderAt": 1798363978002,
+        "latencyMs": 100
+      },
+      {
+        "state": 0,
+        "detectedAt": 1798363978835,
+        "senderAt": 1798363978719,
+        "latencyMs": 116
+      },
+      {
+        "state": 1,
+        "detectedAt": 1798363979585,
+        "senderAt": 1798363979436,
+        "latencyMs": 149
+      },
+      {
+        "state": 0,
+        "detectedAt": 1798363980318,
+        "senderAt": 1798363980153,
+        "latencyMs": 165
+      },
+      {
+        "state": 1,
+        "detectedAt": 1798363980985,
+        "senderAt": 1798363980869,
+        "latencyMs": 116
+      },
+      {
+        "state": 0,
+        "detectedAt": 1798363981718,
+        "senderAt": 1798363981585,
+        "latencyMs": 133
+      },
+      {
+        "state": 1,
+        "detectedAt": 1798363982451,
+        "senderAt": 1798363982302,
+        "latencyMs": 149
+      },
+      {
+        "state": 0,
+        "detectedAt": 1798363983185,
+        "senderAt": 1798363983019,
+        "latencyMs": 166
+      },
+      {
+        "state": 1,
+        "detectedAt": 1798363983851,
+        "senderAt": 1798363983735,
+        "latencyMs": 116
+      },
+      {
+        "state": 0,
+        "detectedAt": 1798363984585,
+        "senderAt": 1798363984452,
+        "latencyMs": 133
+      },
+      {
+        "state": 1,
+        "detectedAt": 1798363985318,
+        "senderAt": 1798363985169,
+        "latencyMs": 149
+      },
+      {
+        "state": 0,
+        "detectedAt": 1798363986051,
+        "senderAt": 1798363985885,
+        "latencyMs": 166
+      },
+      {
+        "state": 1,
+        "detectedAt": 1798363986718,
+        "senderAt": 1798363986601,
+        "latencyMs": 117
+      }
+    ]
+  },
+  "errors": [],
+  "logs": [
+    "0.36s clock offset=0.00ms rtt=2ms",
+    "0.36s ws open",
+    "0.36s RTCPeerConnection config: {\"iceServers\":[{\"urls\":[\"turn:rb-webrtc-poc-turn:3478?transport=udp\"],\"username\":\"[redacted]\",\"credential\":\"[redacted]\"}],\"iceTransportPolicy\":\"relay\",\"bundlePolicy\":\"max-bundle\",\"rtcpMuxPolicy\":\"require\"}",
+    "0.36s hello sent",
+    "0.75s signaling: have-remote-offer",
+    "0.76s ontrack: kind=video streams=1",
+    "0.76s signaling: stable",
+    "0.76s answer sent (540 bytes)",
+    "0.76s iceGathering: gathering",
+    "0.79s remote ICE end-of-candidates",
+    "0.82s iceConnection: checking",
+    "0.82s connection: connecting",
+    "0.83s sidecar: [object Object]",
+    "0.88s iceGathering: complete",
+    "0.89s iceConnection: connected",
+    "0.89s connection: connected",
+    "0.89s sidecar: [object Object]",
+    "0.90s requestVideoFrameCallback first frame: mediaTime=0",
+    "1.26s first decoded frame observed: framesDecoded=10",
+    "1.26s stats: frames=10 fps=28 bytes=66979 jit=0.01 jbDelay=0.034083999999999996 codec=video/VP8",
+    "2.76s stats: frames=32 fps=15 bytes=277404 jit=0.005 jbDelay=0.108454 codec=video/VP8",
+    "4.76s stats: frames=62 fps=15 bytes=633655 jit=0.003 jbDelay=0.27649 codec=video/VP8",
+    "6.75s stats: frames=92 fps=15 bytes=995434 jit=0.004 jbDelay=0.45391899999999996 codec=video/VP8",
+    "8.76s stats: frames=122 fps=15 bytes=1373199 jit=0.004 jbDelay=0.680877 codec=video/VP8",
+    "10.76s stats: frames=152 fps=15 bytes=1732292 jit=0.005 jbDelay=1.073164 codec=video/VP8",
+    "12.36s stats: frames=176 fps=15 bytes=1966451 jit=0.004 jbDelay=1.354924 codec=video/VP8",
+    "12.39s finish: duration_elapsed"
+  ],
+  "offerSdp": "v=0\r\no=- 8152413563714046862 0 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\na=ice-options:trickle\r\na=group:BUNDLE video0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=setup:actpass\r\na=ice-ufrag:uhBoTIEUr1rFJM4TgmdvJx9Jb3vlEQNN\r\na=ice-pwd:fW+DlK5iYcP0emObA63lcRAhRrG/w0bE\r\na=rtcp-mux\r\na=rtcp-rsize\r\na=sendrecv\r\na=rtpmap:96 VP8/90000\r\na=rtcp-fb:96 nack pli\r\na=rtcp-fb:96 ccm fir\r\na=rtcp-fb:96 transport-cc\r\na=framerate:15\r\na=ssrc:3491044521 msid:user769087759@host-3b0ae29 webrtctransceiver0\r\na=ssrc:3491044521 cname:user769087759@host-3b0ae29\r\na=mid:video0\r\na=fingerprint:sha-256 E9:FC:39:C8:AB:0A:E4:88:AA:4C:B7:F2:0E:2D:63:70:6D:65:B5:63:BB:5D:70:09:00:16:2B:A5:67:98:72:23\r\na=rtcp-mux-only\r\n",
+  "answerSdp": "v=0\r\no=- 7833067370604471188 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE video0\r\na=msid-semantic: WMS\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\nc=IN IP4 0.0.0.0\r\na=rtcp:9 IN IP4 0.0.0.0\r\na=ice-ufrag:IRqd\r\na=ice-pwd:2CKaUn1K0hyJadkPZ9xrJgdD\r\na=ice-options:trickle\r\na=fingerprint:sha-256 A2:03:5F:B3:7B:04:E8:E7:AE:A5:F8:C2:A5:18:B0:A3:8C:B4:13:E2:F3:61:0A:C0:98:83:7F:23:B7:A4:8A:05\r\na=setup:active\r\na=mid:video0\r\na=recvonly\r\na=rtcp-mux\r\na=rtcp-rsize\r\na=rtpmap:96 VP8/90000\r\na=rtcp-fb:96 transport-cc\r\na=rtcp-fb:96 ccm fir\r\na=rtcp-fb:96 nack pli\r\n",
+  "serverReceivedAt": 1798363987432,
+  "serverXid": 8388610,
+  "serverIcePolicy": "relay",
+  "serverTurnServerCount": 1,
+  "snapshotFile": "snapshot-vp8-15fps-1280x800-turn.png",
+  "snapshotBytes": 410671
+}

@@ -1,0 +1,217 @@
+{
+  "label": "h264-15fps-1280x800-turn-isolated",
+  "snapshot": "snapshot-h264-15fps-1280x800-turn-isolated.png",
+  "size": {
+    "width": 1280,
+    "height": 800
+  },
+  "sizeMatches1280x800": true,
+  "edgeStrips": {
+    "top_cyan": {
+      "coverage": 0.9906,
+      "meanRgb": [
+        2.1,
+        254.7,
+        245.2
+      ]
+    },
+    "left_yellow": {
+      "coverage": 1.0,
+      "meanRgb": [
+        251.7,
+        255.0,
+        10.0
+      ]
+    },
+    "right_lime": {
+      "coverage": 1.0,
+      "meanRgb": [
+        8.7,
+        250.8,
+        19.0
+      ]
+    },
+    "bottom_orange": {
+      "coverage": 0.9906,
+      "meanRgb": [
+        252.7,
+        138.6,
+        9.4
+      ]
+    }
+  },
+  "pageOnlyCapture": true,
+  "expectedClicks": [
+    {
+      "x": 320.0,
+      "y": 240.0
+    },
+    {
+      "x": 640.0,
+      "y": 400.0
+    },
+    {
+      "x": 960.0,
+      "y": 400.0
+    },
+    {
+      "x": 1200.0,
+      "y": 700.0
+    }
+  ],
+  "senderRecordedClicks": [
+    {
+      "x": 320,
+      "y": 240,
+      "at": 1798364189329,
+      "pointerType": "mouse"
+    },
+    {
+      "x": 640,
+      "y": 400,
+      "at": 1798364189463,
+      "pointerType": "mouse"
+    },
+    {
+      "x": 960,
+      "y": 400,
+      "at": 1798364189595,
+      "pointerType": "mouse"
+    },
+    {
+      "x": 1200,
+      "y": 700,
+      "at": 1798364189728,
+      "pointerType": "mouse"
+    }
+  ],
+  "senderClickCoordinatesMatch": true,
+  "dots": [
+    {
+      "x": 319.78,
+      "y": 239.49,
+      "area": 195,
+      "bbox": [
+        312,
+        232,
+        327,
+        247
+      ]
+    },
+    {
+      "x": 639.81,
+      "y": 399.49,
+      "area": 197,
+      "bbox": [
+        632,
+        392,
+        647,
+        407
+      ]
+    },
+    {
+      "x": 959.85,
+      "y": 399.5,
+      "area": 196,
+      "bbox": [
+        952,
+        392,
+        967,
+        407
+      ]
+    },
+    {
+      "x": 1199.85,
+      "y": 699.5,
+      "area": 196,
+      "bbox": [
+        1192,
+        692,
+        1207,
+        707
+      ]
+    }
+  ],
+  "clickAlignment": {
+    "matches": [
+      {
+        "click": [
+          320.0,
+          240.0
+        ],
+        "dot": {
+          "x": 319.78,
+          "y": 239.49,
+          "area": 195
+        },
+        "errorPx": {
+          "x": -0.22,
+          "y": -0.51
+        }
+      },
+      {
+        "click": [
+          640.0,
+          400.0
+        ],
+        "dot": {
+          "x": 639.81,
+          "y": 399.49,
+          "area": 197
+        },
+        "errorPx": {
+          "x": -0.19,
+          "y": -0.51
+        }
+      },
+      {
+        "click": [
+          960.0,
+          400.0
+        ],
+        "dot": {
+          "x": 959.85,
+          "y": 399.5,
+          "area": 196
+        },
+        "errorPx": {
+          "x": -0.15,
+          "y": -0.5
+        }
+      },
+      {
+        "click": [
+          1200.0,
+          700.0
+        ],
+        "dot": {
+          "x": 1199.85,
+          "y": 699.5,
+          "area": 196
+        },
+        "errorPx": {
+          "x": -0.15,
+          "y": -0.5
+        }
+      }
+    ],
+    "unmatchedDots": [],
+    "maxAbsErrorPx": 0.51,
+    "meanAbsErrorPx": 0.51
+  },
+  "markerSamplePoint": {
+    "x": 192,
+    "y": 280,
+    "rgb": [
+      253,
+      0,
+      2
+    ],
+    "isRedOrBlueMarker": true
+  },
+  "verdict": {
+    "pageOnly": true,
+    "clicksAligned": true,
+    "markerSampleValid": true
+  }
+}

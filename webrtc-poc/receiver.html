@@ -153,6 +153,9 @@
         let finishedAt = null;
         let finalStats = null;
         let selectedCandidatePair = null;
+        const localCandidateTypes = {};
+        const remoteCandidateTypes = {};
+        const policyViolations = [];
 
         function setConnectionState(name, state) {
           connectionStates.push({ name, state, at: Date.now() });
@@ -171,10 +174,28 @@
             bundlePolicy: "max-bundle",
             rtcpMuxPolicy: "require",
           };
-          log(`RTCPeerConnection config: ${JSON.stringify(config)}`);
+          // Never write TURN credentials/usernames to the report/logs; the
+          // production UI must do the same. The server-side credential is
+          // still delivered over the authenticated signalling channel.
+          const loggableConfig = {
+            iceServers: iceServers.map((server) => ({
+              urls: server.urls,
+              username: server.username ? "[redacted]" : undefined,
+              credential: server.credential ? "[redacted]" : undefined,
+            })),
+            iceTransportPolicy,
+            bundlePolicy: "max-bundle",
+            rtcpMuxPolicy: "require",
+          };
+          log(`RTCPeerConnection config: ${JSON.stringify(loggableConfig)}`);
           pc = new RTCPeerConnection(config);
           pc.onicecandidate = (event) => {
             if (event.candidate) {
+              const type = event.candidate.type || "unknown";
+              localCandidateTypes[type] = (localCandidateTypes[type] || 0) + 1;
+              if (iceTransportPolicy === "relay" && type !== "relay") {
+                policyViolations.push(`non-relay local candidate: ${type}`);
+              }
               sendWs({ type: "ice", candidate: event.candidate.toJSON() });
             } else {
               sendWs({ type: "ice", candidate: null });
@@ -235,6 +256,12 @@
           if (!message.candidate || !message.candidate.candidate) {
             log("remote ICE end-of-candidates");
             return;
+          }
+          const typeMatch = / typ (\w+)/.exec(message.candidate.candidate);
+          const type = typeMatch ? typeMatch[1] : "unknown";
+          remoteCandidateTypes[type] = (remoteCandidateTypes[type] || 0) + 1;
+          if (iceTransportPolicy === "relay" && type !== "relay") {
+            policyViolations.push(`non-relay remote candidate: ${type}`);
           }
           if (!pc || !remoteDescriptionSet) {
             pendingRemoteCandidates.push(message.candidate);
@@ -570,6 +597,9 @@
               hasCredentials: Boolean(server.username || server.credential),
             })),
             iceTransportPolicy,
+            localCandidateTypes,
+            remoteCandidateTypes,
+            policyViolations,
             selectedCandidatePair,
             video: {
               videoWidth: video.videoWidth,

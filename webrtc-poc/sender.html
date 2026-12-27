@@ -84,6 +84,73 @@
         color: #9aa6bb;
         white-space: pre-wrap;
       }
+      /* Alignment probe (align=1): fiducial strips mark the page viewport's
+         edges inside the X11 window. Capture + crop should keep the strips at
+         the frame edges, while anything outside (Chrome tabs/address bar,
+         unused window area) must be cropped away. Click dots are drawn by the
+         page at the exact CDP input coordinate (pointerdown clientX/clientY),
+         so the captured/cropped frame can be compared 1:1 with the page's
+         coordinate system. */
+      #align-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        pointer-events: none;
+        display: none;
+      }
+      #align-overlay.on {
+        display: block;
+      }
+      #align-overlay .grid {
+        position: absolute;
+        inset: 6px;
+        background-image:
+          repeating-linear-gradient(to right, rgba(255, 255, 255, 0.22) 0 1px, transparent 1px 100px),
+          repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.22) 0 1px, transparent 1px 100px);
+      }
+      #align-overlay .edge {
+        position: absolute;
+      }
+      #align-overlay .edge-top {
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 6px;
+        background: #00ffff;
+      }
+      #align-overlay .edge-bottom {
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 6px;
+        background: #ff8800;
+      }
+      #align-overlay .edge-left {
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 6px;
+        background: #ffff00;
+      }
+      #align-overlay .edge-right {
+        right: 0;
+        top: 0;
+        bottom: 0;
+        width: 6px;
+        background: #00ff00;
+      }
+      .click-dot {
+        position: fixed;
+        width: 22px;
+        height: 22px;
+        margin: -11px 0 0 -11px;
+        border-radius: 50%;
+        background: #ff00ff;
+        border: 3px solid #000000;
+        box-sizing: border-box;
+        z-index: 1001;
+        pointer-events: none;
+      }
     </style>
   </head>
   <body>
@@ -100,18 +167,27 @@
       <canvas id="anim"></canvas>
       <div id="info">booting…</div>
     </div>
+    <div id="align-overlay" aria-hidden="true">
+      <div class="grid"></div>
+      <div class="edge edge-top"></div>
+      <div class="edge edge-bottom"></div>
+      <div class="edge edge-left"></div>
+      <div class="edge edge-right"></div>
+    </div>
     <script>
       (() => {
         const params = new URLSearchParams(location.search);
         const markerEnabled = params.get("marker") !== "0";
         const animate = params.get("animation") !== "0";
         const markerMs = Math.max(200, Number(params.get("markerMs") || 700));
+        const alignEnabled = params.get("align") === "1";
         const markerEl = document.getElementById("marker");
         const markerLabel = document.getElementById("marker-label");
         const clockEl = document.getElementById("clock");
         const infoEl = document.getElementById("info");
         const canvas = document.getElementById("anim");
         const ctx = canvas.getContext("2d", { alpha: false });
+        const alignOverlay = document.getElementById("align-overlay");
 
         let markerState = 0;
         let markerSeq = 0;
@@ -119,6 +195,26 @@
         let markerErrors = 0;
         let lastMarkerAt = 0;
         let frames = 0;
+        const clicks = [];
+
+        // CDP Input.dispatchMouseEvent (and touch emulation) produces a
+        // pointerdown with clientX/clientY in page CSS pixels. Record exactly
+        // that point and draw a magenta disc centred on it; the host analysis
+        // compares the centroid in the captured frame with these coordinates.
+        function recordClick(event) {
+          const x = Math.round(event.clientX);
+          const y = Math.round(event.clientY);
+          clicks.push({ x, y, at: Date.now(), pointerType: event.pointerType || "mouse" });
+          const dot = document.createElement("div");
+          dot.className = "click-dot";
+          dot.style.left = `${x}px`;
+          dot.style.top = `${y}px`;
+          dot.dataset.x = String(x);
+          dot.dataset.y = String(y);
+          document.body.appendChild(dot);
+        }
+        if (alignEnabled) alignOverlay.classList.add("on");
+        window.addEventListener("pointerdown", recordClick, true);
 
         function paintMarker() {
           const color = markerState === 0 ? "#ff0000" : "#0000ff";
@@ -205,7 +301,7 @@
             `url: ${location.href}\n` +
             `viewport: ${window.innerWidth}x${window.innerHeight} (outer ${window.outerWidth}x${window.outerHeight})\n` +
             `marker: state=${markerState} seq=${markerSeq} posted=${markersPosted} errors=${markerErrors}\n` +
-            `marker interval: ${markerMs} ms, animation: ${animate ? "on" : "off"}\n` +
+            `marker interval: ${markerMs} ms, animation: ${animate ? "on" : "off"}, align: ${alignEnabled ? "on" : "off"}, clicks: ${clicks.length}\n` +
             `chrome: ${navigator.userAgent}`;
         }
 
@@ -218,7 +314,16 @@
         scheduleToggle();
         window.__pocSender = {
           get state() {
-            return { markerState, markerSeq, markersPosted, lastMarkerAt, frames };
+            return {
+              markerState,
+              markerSeq,
+              markersPosted,
+              lastMarkerAt,
+              frames,
+              alignEnabled,
+              viewport: [window.innerWidth, window.innerHeight],
+              clicks,
+            };
           },
         };
       })();

@@ -23,6 +23,10 @@ exec google-chrome-stable \
   --disable-dev-shm-usage \
   --disable-features=WebRtcHideLocalIpsWithMdns \
   --autoplay-policy=no-user-gesture-required \
+  --disable-component-update \
+  --disable-background-networking \
+  --disable-sync \
+  --disable-default-apps \
   --disable-background-timer-throttling \
   --disable-renderer-backgrounding \
   --disable-backgrounding-occluded-windows \

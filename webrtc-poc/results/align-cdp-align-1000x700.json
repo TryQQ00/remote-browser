@@ -1,0 +1,143 @@
+{
+  "timestamp": 1798364054316,
+  "target": {
+    "id": "7D21194A957CE725DB02D6E2ECAA74EB",
+    "url": "http://127.0.0.1:8080/sender.html?animation=0&marker=0&align=1",
+    "title": "RB-WEBRTC-POC sender"
+  },
+  "ready": true,
+  "page": {
+    "inner": [
+      1000,
+      700
+    ],
+    "outer": [
+      1600,
+      1000
+    ],
+    "dpr": 1,
+    "url": "http://127.0.0.1:8080/sender.html?animation=0&marker=0&align=1",
+    "title": "RB-WEBRTC-POC sender",
+    "screen": [
+      1920,
+      1080
+    ],
+    "senderState": {
+      "markerState": 0,
+      "markerSeq": 0,
+      "markersPosted": 0,
+      "lastMarkerAt": 0,
+      "frames": 162,
+      "alignEnabled": true,
+      "viewport": [
+        1000,
+        700
+      ],
+      "clicks": []
+    }
+  },
+  "layoutMetrics": {
+    "cssLayoutViewport": {
+      "pageX": 0,
+      "pageY": 0,
+      "clientWidth": 1000,
+      "clientHeight": 700
+    },
+    "cssVisualViewport": {
+      "offsetX": 0,
+      "offsetY": 0,
+      "pageX": 0,
+      "pageY": 0,
+      "clientWidth": 1000,
+      "clientHeight": 700,
+      "scale": 1,
+      "zoom": 1
+    },
+    "cssContentSize": {
+      "x": 0,
+      "y": 0,
+      "width": 1000,
+      "height": 700
+    }
+  },
+  "browserWindow": {
+    "windowId": 1292359763,
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "width": 1600,
+      "height": 1000,
+      "windowState": "normal"
+    }
+  },
+  "clicksDispatched": [
+    {
+      "x": 100.0,
+      "y": 100.0
+    },
+    {
+      "x": 320.0,
+      "y": 240.0
+    },
+    {
+      "x": 640.0,
+      "y": 400.0
+    },
+    {
+      "x": 960.0,
+      "y": 400.0
+    },
+    {
+      "x": 1200.0,
+      "y": 700.0
+    }
+  ],
+  "senderState": {
+    "markerState": 0,
+    "markerSeq": 0,
+    "markersPosted": 0,
+    "lastMarkerAt": 0,
+    "frames": 226,
+    "alignEnabled": true,
+    "viewport": [
+      1000,
+      700
+    ],
+    "clicks": [
+      {
+        "x": 100,
+        "y": 100,
+        "at": 1798364054334,
+        "pointerType": "mouse"
+      },
+      {
+        "x": 320,
+        "y": 240,
+        "at": 1798364054468,
+        "pointerType": "mouse"
+      },
+      {
+        "x": 640,
+        "y": 400,
+        "at": 1798364054601,
+        "pointerType": "mouse"
+      },
+      {
+        "x": 960,
+        "y": 400,
+        "at": 1798364054734,
+        "pointerType": "mouse"
+      },
+      {
+        "x": 1200,
+        "y": 700,
+        "at": 1798364054868,
+        "pointerType": "mouse"
+      }
+    ]
+  },
+  "screenshot": {
+    "path": "/results/cdp-page-align-1000x700.png",
+    "bytes": 66124
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "timestamp": 1798364182878,
+  "target": {
+    "id": "9BDA344413FF24E37607C2DDDE31C942",
+    "url": "http://127.0.0.1:8080/sender.html?animation=1&marker=1&markerMs=700&align=1",
+    "title": "RB-WEBRTC-POC sender"
+  },
+  "emulated": {
+    "width": 1280,
+    "height": 800,
+    "deviceScaleFactor": 1,
+    "mobile": false
+  },
+  "ready": true,
+  "page": {
+    "inner": [
+      1280,
+      800
+    ],
+    "outer": [
+      1600,
+      1000
+    ],
+    "dpr": 1,
+    "url": "http://127.0.0.1:8080/sender.html?animation=1&marker=1&markerMs=700&align=1",
+    "title": "RB-WEBRTC-POC sender",
+    "screen": [
+      1920,
+      1080
+    ],
+    "senderState": {
+      "markerState": 0,
+      "markerSeq": 0,
+      "markersPosted": 0,
+      "lastMarkerAt": 0,
+      "frames": 27,
+      "alignEnabled": true,
+      "viewport": [
+        1280,
+        800
+      ],
+      "clicks": []
+    }
+  },
+  "layoutMetrics": {
+    "cssLayoutViewport": {
+      "pageX": 0,
+      "pageY": 0,
+      "clientWidth": 1280,
+      "clientHeight": 800
+    },
+    "cssVisualViewport": {
+      "offsetX": 0,
+      "offsetY": 0,
+      "pageX": 0,
+      "pageY": 0,
+      "clientWidth": 1280,
+      "clientHeight": 800,
+      "scale": 1,
+      "zoom": 1
+    },
+    "cssContentSize": {
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800
+    }
+  },
+  "browserWindow": {
+    "windowId": 1006403759,
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "width": 1600,
+      "height": 1000,
+      "windowState": "normal"
+    }
+  },
+  "clicksDispatched": [],
+  "holding": true
+}

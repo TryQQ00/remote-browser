@@ -43,10 +43,35 @@ SENDER_SCRIPT = os.environ.get("POC_SENDER_SCRIPT", str(POC_DIR / "webrtc_sender
 SENDER_IMPL = os.environ.get("POC_SENDER_IMPL", "gst")
 PION_SENDER_BIN = os.environ.get("POC_PION_BIN", str(POC_DIR / "bin" / "pion-sender"))
 TURN_URLS = [u.strip() for u in os.environ.get("POC_TURN_URLS", "").split(",") if u.strip()]
+# Optional separate TURN URL list for the GStreamer sidecar. Production uses
+# the same public TURN hostname for both sides; in the local separate-network
+# test the sidecar and viewer reach coturn on different Docker interfaces.
+SIDECAR_TURN_URLS = [u.strip() for u in os.environ.get("POC_SIDECAR_TURN_URLS", "").split(",") if u.strip()] or TURN_URLS
 TURN_USERNAME = os.environ.get("POC_TURN_USERNAME", "")
 TURN_PASSWORD = os.environ.get("POC_TURN_PASSWORD", "")
 STUN_SERVER = os.environ.get("POC_STUN_SERVER", "")
 ICE_POLICY = os.environ.get("POC_ICE_TRANSPORT_POLICY", "relay" if TURN_URLS else "all")
+WINDOW_SIZE = os.environ.get("POC_WINDOW_SIZE", "")
+EMULATE_VIEWPORT = os.environ.get("POC_EMULATE_VIEWPORT", "")
+
+
+def parse_crop(raw: str) -> dict[str, int]:
+    """Parse POC_CROP=left,top,right,bottom (pixels cropped from each side)."""
+    parts = [part.strip() for part in raw.split(",") if part.strip()]
+    if not parts:
+        return {}
+    if len(parts) != 4:
+        raise ValueError("expected left,top,right,bottom")
+    left, top, right, bottom = (int(part) for part in parts)
+    if any(value < 0 for value in (left, top, right, bottom)):
+        raise ValueError("crop values must be >= 0")
+    return {"left": left, "top": top, "right": right, "bottom": bottom}
+
+
+try:
+    CROP = parse_crop(os.environ.get("POC_CROP", ""))
+except ValueError as error:
+    raise SystemExit(f"invalid POC_CROP: {error}") from error
 
 MAX_MARKERS = 4000
 markers: list[dict[str, Any]] = []
@@ -86,22 +111,47 @@ def viewer_ice_servers() -> list[dict[str, Any]]:
 
 
 def sidecar_turn_urls() -> list[str]:
-    """Convert browser-style TURN URLs to GStreamer's turn(s)://user:pass@host form."""
+    """Convert browser-style TURN URLs to GStreamer's turn(s)://user:pass@host form.
+
+    Browsers use the RFC 7065 form without a double slash:
+        turn:host:port?transport=udp
+    while GStreamer's webrtcbin expects:
+        turn://user:pass@host:port?transport=udp
+    (and percent-escapes ':' in a time-limited username and the base64
+    credential; see gst_webrtc_nice _validate_turn_server/_parse_userinfo).
+    urlsplit() treats the no-slash form as a path, so parse that explicitly.
+    """
     result: list[str] = []
-    for url in TURN_URLS:
+    for url in SIDECAR_TURN_URLS:
         parts = urlsplit(url)
-        scheme = parts.scheme
+        scheme = (parts.scheme or "").lower()
         if scheme not in ("turn", "turns"):
             log(f"ignoring unsupported TURN URL scheme: {scheme}")
             continue
+        host = parts.hostname
+        port = parts.port
+        path = parts.path
+        query = parts.query
+        if not host:
+            # turn:host:port[?transport=udp] — the whole authority is in "path".
+            authority, _, rest = parts.path.partition("/")
+            parsed = urlsplit(f"//{authority}")
+            host = parsed.hostname
+            try:
+                port = parsed.port
+            except ValueError:
+                port = None
+            path = f"/{rest}" if rest else ""
+            query = parts.query
+        if not host:
+            log(f"ignoring TURN URL without host: {url}")
+            continue
         user = quote(TURN_USERNAME, safe="")
         password = quote(TURN_PASSWORD, safe="")
-        host = parts.hostname or ""
-        port = f":{parts.port}" if parts.port else ""
-        query = parts.query
         gst_scheme = "turns" if scheme == "turns" else "turn"
+        netloc = f"{user}:{password}@{host}" + (f":{port}" if port else "")
         result.append(
-            urlunsplit((gst_scheme, f"{user}:{password}@{host}{port}", parts.path, query, ""))
+            urlunsplit((gst_scheme, netloc, path, query, ""))
         )
     return result
 
@@ -132,6 +182,8 @@ class ViewerSession:
         self.stop_reason = ""
         self.stopping = False
         self.sidecar_log_path = RESULTS_DIR / f"sidecar-{self.label}.log"
+        self.local_candidate_types: dict[str, int] = {}
+        self.remote_candidate_types: dict[str, int] = {}
 
     async def start(self) -> None:
         xid = read_xid()
@@ -153,7 +205,25 @@ class ViewerSession:
             "stun_server": STUN_SERVER,
             "turn_servers": sidecar_turn_urls(),
             "latency_ms": int(self.hello.get("latencyMs", 0)),
+            "crop": CROP,
         }
+        if CROP and WINDOW_SIZE:
+            try:
+                window_width, window_height = (int(part) for part in WINDOW_SIZE.split(",", 1))
+                crop_width = window_width - CROP["left"] - CROP["right"]
+                crop_height = window_height - CROP["top"] - CROP["bottom"]
+                if (crop_width, crop_height) != (command["width"], command["height"]):
+                    log(
+                        f"session {self.label}: WARNING crop output {crop_width}x{crop_height} "
+                        f"!= requested {command['width']}x{command['height']}; videoscale will resize"
+                    )
+                else:
+                    log(
+                        f"session {self.label}: crop {CROP} of {window_width}x{window_height} "
+                        f"yields exactly {crop_width}x{crop_height}"
+                    )
+            except ValueError:
+                log(f"session {self.label}: WARNING could not parse POC_WINDOW_SIZE={WINDOW_SIZE!r}")
         env = os.environ.copy()
         env.setdefault("DISPLAY", ":99")
         env["GST_DEBUG"] = env.get("POC_GST_DEBUG", "2")
@@ -233,6 +303,11 @@ class ViewerSession:
             self.offer_mid = extract_offer_mid(self.offer_sdp)
             await self._send_viewer({"type": "offer", "sdp": self.offer_sdp})
         elif event_type == "local_candidate":
+            candidate_text = str(event.get("candidate", ""))
+            if candidate_text:
+                match = re.search(r" typ (\w+)", candidate_text)
+                candidate_type = match.group(1) if match else "unknown"
+                self.local_candidate_types[candidate_type] = self.local_candidate_types.get(candidate_type, 0) + 1
             await self._send_viewer(
                 {
                     "type": "ice",
@@ -259,6 +334,11 @@ class ViewerSession:
         elif message_type == "ice":
             candidate = message.get("candidate")
             if isinstance(candidate, dict) and candidate.get("candidate"):
+                match = re.search(r" typ (\w+)", str(candidate.get("candidate", "")))
+                candidate_type = match.group(1) if match else "unknown"
+                self.remote_candidate_types[candidate_type] = (
+                    self.remote_candidate_types.get(candidate_type, 0) + 1
+                )
                 await self._send_sidecar(
                     {
                         "cmd": "remote_candidate",
@@ -337,6 +417,12 @@ class ViewerSession:
                 "impl": self.impl,
                 "icePolicy": ICE_POLICY,
                 "turnServerCount": len(TURN_URLS),
+                "sidecarTurnServerCount": len(SIDECAR_TURN_URLS),
+                "crop": CROP,
+                "windowSize": WINDOW_SIZE,
+                "emulateViewport": EMULATE_VIEWPORT,
+                "localCandidateTypes": self.local_candidate_types,
+                "remoteCandidateTypes": self.remote_candidate_types,
                 "offerSdpBytes": len(self.offer_sdp),
                 "answerSdpBytes": len(self.answer_sdp),
                 "events": self.events,

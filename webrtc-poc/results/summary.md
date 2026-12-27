@@ -3,6 +3,12 @@
 Results directory: `webrtc-poc\results`  
 Generated: 2026-12-27T11:18:04+0300
 
+> **Follow-up (27.12.2026):** these are the original direct host→host runs
+> (no TURN, full-window capture). The page-aligned crop and relay-only TURN
+> runs — with H.264/VP8 on shared and separate sender/viewer networks — are
+> summarised in [`turn-followup-summary.md`](turn-followup-summary.md)
+> (`turn-followup-summary.json`). Use that for TURN-mode planning.
+
 ## Stream tests
 
 | Test | Codec | Target | Decoded | Avg fps | Avg Mbps | First frame ms | Latency p50/p95 ms | Container CPU avg/max (cores) | GStreamer CPU avg/max | Chrome CPU avg | GStreamer RSS MiB | Container mem max MiB | Errors |

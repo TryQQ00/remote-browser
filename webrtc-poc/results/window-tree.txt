@@ -157,9 +157,9 @@ xwininfo: Window id: 0x21f (the root window) (has no name)
            0x200215 (has no name): ()  507x20+1016+-1  +1411+1058
               1 child:
               0x200216 (has no name): ()  18x18+1+1  +1413+1060
-           0x20016a (has no name): ()  507x20+508+-1  +903+1058
+           0x200169 (has no name): ()  507x20+508+-1  +903+1058
               1 child:
-              0x20016b (has no name): ()  1x1+0+0  +904+1059
+              0x20016a (has no name): ()  1x1+0+0  +904+1059
            0x200117 (has no name): ()  508x20+-1+-1  +394+1058
               1 child:
               0x200118 (has no name): ()  1x1+0+0  +395+1059
@@ -188,28 +188,28 @@ xwininfo: Window id: 0x21f (the root window) (has no name)
            2 children:
            0x2001ee (has no name): ()  20x2+-1+-1  +-1+1000
            0x2001ed (has no name): ()  20x2+1579+-1  +1579+1000
-     0x200157 (has no name): ()  260x225+1630+40  +1630+40
+     0x200156 (has no name): ()  260x225+1630+40  +1630+40
         4 children:
-        0x20015b (has no name): ()  260x2+-1+222  +1630+263
+        0x20015a (has no name): ()  260x2+-1+222  +1630+263
            2 children:
-           0x20015d (has no name): ()  20x2+-1+-1  +1630+263
-           0x20015c (has no name): ()  20x2+239+-1  +1870+263
-        0x200158 (has no name): ()  260x21+-1+-1  +1630+40
+           0x20015c (has no name): ()  20x2+-1+-1  +1630+263
+           0x20015b (has no name): ()  20x2+239+-1  +1870+263
+        0x200157 (has no name): ()  260x21+-1+-1  +1630+40
            6 children:
-           0x200168 (has no name): ()  13x13+243+4  +1874+45
-           0x200167 (has no name): ()  13x13+226+4  +1857+45
-           0x200166 (has no name): ()  13x13+209+4  +1840+45
-           0x200165 (has no name): ()  13x13+4+4  +1635+45
-           0x200159 (has no name): ()  180x13+25+4  +1656+45
+           0x200167 (has no name): ()  13x13+243+4  +1874+45
+           0x200166 (has no name): ()  13x13+226+4  +1857+45
+           0x200165 (has no name): ()  13x13+209+4  +1840+45
+           0x200164 (has no name): ()  13x13+4+4  +1635+45
+           0x200158 (has no name): ()  180x13+25+4  +1656+45
               1 child:
-              0x20015f (has no name): ()  180x13+-1+-1  +1655+44
+              0x20015e (has no name): ()  180x13+-1+-1  +1655+44
                  1 child:
-                 0x200160 (has no name): ()  1x1+0+0  +1656+45
-           0x20015a (has no name): ()  180x13+25+4  +1656+45
+                 0x20015f (has no name): ()  1x1+0+0  +1656+45
+           0x200159 (has no name): ()  180x13+25+4  +1656+45
         0x600001 "xlogo": ("xlogo" "XLogo")  260x200+0+22  +1631+63
            1 child:
            0x600004 (has no name): ()  260x200+0+0  +1631+63
-        0x20015e (has no name): ()  260x200+0+22  +1631+63
+        0x20015d (has no name): ()  260x200+0+22  +1631+63
      0x200102 (has no name): ()  636x161+641+459  +641+459
         4 children:
         0x200106 (has no name): ()  636x2+-1+158  +641+618

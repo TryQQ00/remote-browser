@@ -380,7 +380,7 @@ protocol 34, server 43, browser-agent 32, web 9, telegram-bot 8; 0 падени�
 - VisualViewport-пиннинг, keyboard button, `focusState` в Chromium mobile emulation;
 - latest-frame-wins, quiet-window trailing-кадр и сброс trailing-кадра при скрытии вкладки.
 
-Дополнительно: `node scripts/testing/secret-scan.mjs` проверил **263 tracked-файла**
+Дополнительно: `node scripts/testing/secret-scan.mjs` проверил **340 tracked-файлов**
 (высокоэнтропийные форматы ключей/токенов и опасные имена файлов) — чисто;
 известные production-секреты в отслеживаемых файлах не найдены. `npm audit --omit=dev`
 и полный `npm audit` — **0 уязвимостей**. Шаг `secret-scan` добавлен в CI.
@@ -433,6 +433,16 @@ VPS не укладываются в CPU; это ограничение хост
 не развёрнуты, окно Chrome с UI не совпадает с viewport/вводом, sidecar добавляет
 ~0,3–0,4 ядра на слот. Итог: транспорт не включён в production; полный отчёт:
 [webrtc-poc-notes.md](webrtc-poc-notes.md), артефакты: `webrtc-poc/`.
+
+Follow-up ([webrtc-integration-plan.md](webrtc-integration-plan.md)) локально снял
+два блокера: захват обрезается до страницы (1600×1000 окно, viewport 1280×800 →
+`(4,87)–(1283,886)`, ошибка кликов ~0,5 px, UI/desktop не попадают) и relay-only
+TURN (coturn 4.7.0, короткоживущие HMAC-креды) пропустил H.264/VP8 в раздельных
+сетях (relay→relay, 0 policy violations, 172–176 кадров, 0 потерь; TURN
+~0,07 ядра/14–19 MiB, ~2× битрейта). Остаются production-TURN (порты/UFW/TLS/
+external-ip), динамический viewport/resize, интеграция sidecar/сигналинга/UI и
+CPU на 5 потоков; canary возможен после отдельного сетевого изменения. Транспорт
+не включён.
 
 ### 9.5 Production canary 27.12.2026 (после развёртывания)
 

@@ -1,0 +1,479 @@
+{
+  "label": "align-1600x1000",
+  "cdp": {
+    "emulated": null,
+    "page": {
+      "inner": [
+        1280,
+        800
+      ],
+      "outer": [
+        1600,
+        1000
+      ],
+      "dpr": 1,
+      "url": "http://127.0.0.1:8080/sender.html?animation=0&marker=0&align=1",
+      "title": "RB-WEBRTC-POC sender",
+      "screen": [
+        1920,
+        1080
+      ],
+      "senderState": {
+        "markerState": 0,
+        "markerSeq": 0,
+        "markersPosted": 0,
+        "lastMarkerAt": 0,
+        "frames": 161,
+        "alignEnabled": true,
+        "viewport": [
+          1280,
+          800
+        ],
+        "clicks": []
+      }
+    },
+    "layoutMetrics": {
+      "cssLayoutViewport": {
+        "pageX": 0,
+        "pageY": 0,
+        "clientWidth": 1280,
+        "clientHeight": 800
+      },
+      "cssVisualViewport": {
+        "offsetX": 0,
+        "offsetY": 0,
+        "pageX": 0,
+        "pageY": 0,
+        "clientWidth": 1280,
+        "clientHeight": 800,
+        "scale": 1,
+        "zoom": 1
+      },
+      "cssContentSize": {
+        "x": 0,
+        "y": 0,
+        "width": 1280,
+        "height": 800
+      }
+    },
+    "browserWindow": {
+      "windowId": 1652893511,
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "width": 1600,
+        "height": 1000,
+        "windowState": "normal"
+      }
+    },
+    "clicksDispatched": [
+      {
+        "x": 100.0,
+        "y": 100.0
+      },
+      {
+        "x": 320.0,
+        "y": 240.0
+      },
+      {
+        "x": 640.0,
+        "y": 400.0
+      },
+      {
+        "x": 960.0,
+        "y": 400.0
+      },
+      {
+        "x": 1200.0,
+        "y": 700.0
+      }
+    ],
+    "senderClicks": [
+      {
+        "x": 100,
+        "y": 100,
+        "at": 1798363143155,
+        "pointerType": "mouse"
+      },
+      {
+        "x": 320,
+        "y": 240,
+        "at": 1798363143287,
+        "pointerType": "mouse"
+      },
+      {
+        "x": 640,
+        "y": 400,
+        "at": 1798363143420,
+        "pointerType": "mouse"
+      },
+      {
+        "x": 960,
+        "y": 400,
+        "at": 1798363143553,
+        "pointerType": "mouse"
+      },
+      {
+        "x": 1200,
+        "y": 700,
+        "at": 1798363143687,
+        "pointerType": "mouse"
+      }
+    ],
+    "screenshot": {
+      "path": "/results/cdp-page-align-1600x1000.png",
+      "bytes": 67246
+    }
+  },
+  "windowCapture": {
+    "width": 1600,
+    "height": 1000
+  },
+  "pageRect": {
+    "rect": {
+      "left": 4,
+      "top": 87,
+      "right": 1283,
+      "bottom": 886
+    },
+    "width": 1280,
+    "height": 800,
+    "stripBoxes": {
+      "top_cyan": {
+        "x0": 10,
+        "x1": 1277,
+        "y0": 87,
+        "y1": 92,
+        "count": 7608
+      },
+      "left_yellow": {
+        "x0": 4,
+        "x1": 122,
+        "y0": 87,
+        "y1": 886,
+        "count": 4805
+      },
+      "right_lime": {
+        "x0": 1278,
+        "x1": 1283,
+        "y0": 87,
+        "y1": 886,
+        "count": 4800
+      },
+      "bottom_orange": {
+        "x0": 10,
+        "x1": 1277,
+        "y0": 59,
+        "y1": 886,
+        "count": 7743
+      }
+    }
+  },
+  "pageRectAfterClicks": {
+    "rect": {
+      "left": 4,
+      "top": 87,
+      "right": 1283,
+      "bottom": 886
+    },
+    "width": 1280,
+    "height": 800,
+    "stripBoxes": {
+      "top_cyan": {
+        "x0": 10,
+        "x1": 1277,
+        "y0": 87,
+        "y1": 92,
+        "count": 7608
+      },
+      "left_yellow": {
+        "x0": 4,
+        "x1": 122,
+        "y0": 87,
+        "y1": 886,
+        "count": 4805
+      },
+      "right_lime": {
+        "x0": 1278,
+        "x1": 1283,
+        "y0": 87,
+        "y1": 886,
+        "count": 4800
+      },
+      "bottom_orange": {
+        "x0": 10,
+        "x1": 1277,
+        "y0": 59,
+        "y1": 886,
+        "count": 7742
+      }
+    }
+  },
+  "pageRectStable": true,
+  "cropParams": {
+    "left": 4,
+    "top": 87,
+    "right": 316,
+    "bottom": 113,
+    "cropWidth": 1280,
+    "cropHeight": 800
+  },
+  "dots": [
+    {
+      "x": 103.5,
+      "y": 186.5,
+      "area": 192,
+      "bbox": [
+        96,
+        179,
+        111,
+        194
+      ]
+    },
+    {
+      "x": 323.5,
+      "y": 326.5,
+      "area": 192,
+      "bbox": [
+        316,
+        319,
+        331,
+        334
+      ]
+    },
+    {
+      "x": 643.5,
+      "y": 486.5,
+      "area": 192,
+      "bbox": [
+        636,
+        479,
+        651,
+        494
+      ]
+    },
+    {
+      "x": 963.5,
+      "y": 486.5,
+      "area": 192,
+      "bbox": [
+        956,
+        479,
+        971,
+        494
+      ]
+    },
+    {
+      "x": 1203.5,
+      "y": 786.5,
+      "area": 192,
+      "bbox": [
+        1196,
+        779,
+        1211,
+        794
+      ]
+    }
+  ],
+  "clickAlignment": {
+    "matches": [
+      {
+        "click": [
+          104.0,
+          187.0
+        ],
+        "dot": {
+          "x": 103.5,
+          "y": 186.5,
+          "area": 192
+        },
+        "errorPx": {
+          "x": -0.5,
+          "y": -0.5
+        }
+      },
+      {
+        "click": [
+          324.0,
+          327.0
+        ],
+        "dot": {
+          "x": 323.5,
+          "y": 326.5,
+          "area": 192
+        },
+        "errorPx": {
+          "x": -0.5,
+          "y": -0.5
+        }
+      },
+      {
+        "click": [
+          644.0,
+          487.0
+        ],
+        "dot": {
+          "x": 643.5,
+          "y": 486.5,
+          "area": 192
+        },
+        "errorPx": {
+          "x": -0.5,
+          "y": -0.5
+        }
+      },
+      {
+        "click": [
+          964.0,
+          487.0
+        ],
+        "dot": {
+          "x": 963.5,
+          "y": 486.5,
+          "area": 192
+        },
+        "errorPx": {
+          "x": -0.5,
+          "y": -0.5
+        }
+      },
+      {
+        "click": [
+          1204.0,
+          787.0
+        ],
+        "dot": {
+          "x": 1203.5,
+          "y": 786.5,
+          "area": 192
+        },
+        "errorPx": {
+          "x": -0.5,
+          "y": -0.5
+        }
+      }
+    ],
+    "unmatchedDots": [],
+    "maxAbsErrorPx": 0.5
+  },
+  "croppedFrameDots": [
+    {
+      "x": 99.5,
+      "y": 99.5,
+      "area": 192
+    },
+    {
+      "x": 319.5,
+      "y": 239.5,
+      "area": 192
+    },
+    {
+      "x": 639.5,
+      "y": 399.5,
+      "area": 192
+    },
+    {
+      "x": 959.5,
+      "y": 399.5,
+      "area": 192
+    },
+    {
+      "x": 1199.5,
+      "y": 699.5,
+      "area": 192
+    }
+  ],
+  "clickAlignmentInCroppedFrame": {
+    "matches": [
+      {
+        "click": [
+          100.0,
+          100.0
+        ],
+        "dot": {
+          "x": 99.5,
+          "y": 99.5,
+          "area": 192
+        },
+        "errorPx": {
+          "x": -0.5,
+          "y": -0.5
+        }
+      },
+      {
+        "click": [
+          320.0,
+          240.0
+        ],
+        "dot": {
+          "x": 319.5,
+          "y": 239.5,
+          "area": 192
+        },
+        "errorPx": {
+          "x": -0.5,
+          "y": -0.5
+        }
+      },
+      {
+        "click": [
+          640.0,
+          400.0
+        ],
+        "dot": {
+          "x": 639.5,
+          "y": 399.5,
+          "area": 192
+        },
+        "errorPx": {
+          "x": -0.5,
+          "y": -0.5
+        }
+      },
+      {
+        "click": [
+          960.0,
+          400.0
+        ],
+        "dot": {
+          "x": 959.5,
+          "y": 399.5,
+          "area": 192
+        },
+        "errorPx": {
+          "x": -0.5,
+          "y": -0.5
+        }
+      },
+      {
+        "click": [
+          1200.0,
+          700.0
+        ],
+        "dot": {
+          "x": 1199.5,
+          "y": 699.5,
+          "area": 192
+        },
+        "errorPx": {
+          "x": -0.5,
+          "y": -0.5
+        }
+      }
+    ],
+    "unmatchedDots": [],
+    "maxAbsErrorPx": 0.5
+  },
+  "cdpScreenshot": {
+    "width": 1280,
+    "height": 800
+  },
+  "cdpVsCroppedWindow": {
+    "comparable": true,
+    "meanAbsDiff": 0.029,
+    "maxAbsDiff": 221,
+    "pixelsOverThreshold": 282,
+    "pixelsOverThresholdPct": 0.028,
+    "threshold": 30
+  }
+}

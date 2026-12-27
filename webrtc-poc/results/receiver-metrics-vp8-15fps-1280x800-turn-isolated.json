@@ -1,0 +1,216 @@
+{
+  "container": "rb-webrtc-poc-receiver",
+  "label": "vp8-receiver",
+  "samples": [
+    {
+      "at": 1798364021.49421,
+      "cpuUsec": 1030526,
+      "memoryBytes": 157782016,
+      "memoryPeakBytes": 158523392,
+      "rxBytes": 12804,
+      "txBytes": 4303
+    },
+    {
+      "at": 1798364022.177679,
+      "cpuUsec": 1446960,
+      "memoryBytes": 196608000,
+      "memoryPeakBytes": 196767744,
+      "rxBytes": 67338,
+      "txBytes": 19493
+    },
+    {
+      "at": 1798364022.8565655,
+      "cpuUsec": 1657222,
+      "memoryBytes": 243503104,
+      "memoryPeakBytes": 243765248,
+      "rxBytes": 137224,
+      "txBytes": 24379
+    },
+    {
+      "at": 1798364023.5429168,
+      "cpuUsec": 1878789,
+      "memoryBytes": 286597120,
+      "memoryPeakBytes": 286859264,
+      "rxBytes": 182848,
+      "txBytes": 24563
+    },
+    {
+      "at": 1798364024.1536355,
+      "cpuUsec": 2083764,
+      "memoryBytes": 328470528,
+      "memoryPeakBytes": 328724480,
+      "rxBytes": 226929,
+      "txBytes": 24733
+    },
+    {
+      "at": 1798364024.7494388,
+      "cpuUsec": 2265515,
+      "memoryBytes": 365744128,
+      "memoryPeakBytes": 365916160,
+      "rxBytes": 310147,
+      "txBytes": 24825
+    },
+    {
+      "at": 1798364025.4175098,
+      "cpuUsec": 2457689,
+      "memoryBytes": 407719936,
+      "memoryPeakBytes": 407879680,
+      "rxBytes": 413672,
+      "txBytes": 24995
+    },
+    {
+      "at": 1798364026.0866792,
+      "cpuUsec": 2664327,
+      "memoryBytes": 449560576,
+      "memoryPeakBytes": 449589248,
+      "rxBytes": 514498,
+      "txBytes": 25257
+    },
+    {
+      "at": 1798364026.7490022,
+      "cpuUsec": 2861056,
+      "memoryBytes": 486871040,
+      "memoryPeakBytes": 487919616,
+      "rxBytes": 636102,
+      "txBytes": 25391
+    },
+    {
+      "at": 1798364027.42251,
+      "cpuUsec": 3063533,
+      "memoryBytes": 532807680,
+      "memoryPeakBytes": 532996096,
+      "rxBytes": 766314,
+      "txBytes": 25391
+    },
+    {
+      "at": 1798364028.0854309,
+      "cpuUsec": 3245960,
+      "memoryBytes": 572497920,
+      "memoryPeakBytes": 572727296,
+      "rxBytes": 885888,
+      "txBytes": 25525
+    },
+    {
+      "at": 1798364028.7473536,
+      "cpuUsec": 3440152,
+      "memoryBytes": 610385920,
+      "memoryPeakBytes": 610488320,
+      "rxBytes": 1025960,
+      "txBytes": 25927
+    },
+    {
+      "at": 1798364029.4135714,
+      "cpuUsec": 3631139,
+      "memoryBytes": 648945664,
+      "memoryPeakBytes": 648945664,
+      "rxBytes": 1167302,
+      "txBytes": 26275
+    },
+    {
+      "at": 1798364030.0760808,
+      "cpuUsec": 3817847,
+      "memoryBytes": 690290688,
+      "memoryPeakBytes": 690524160,
+      "rxBytes": 1294695,
+      "txBytes": 26623
+    },
+    {
+      "at": 1798364030.6994412,
+      "cpuUsec": 4037961,
+      "memoryBytes": 731713536,
+      "memoryPeakBytes": 732041216,
+      "rxBytes": 1418694,
+      "txBytes": 26971
+    },
+    {
+      "at": 1798364031.3267775,
+      "cpuUsec": 4259837,
+      "memoryBytes": 753012736,
+      "memoryPeakBytes": 753274880,
+      "rxBytes": 1532470,
+      "txBytes": 35119
+    },
+    {
+      "at": 1798364032.061488,
+      "cpuUsec": 4524559,
+      "memoryBytes": 752898048,
+      "memoryPeakBytes": 753274880,
+      "rxBytes": 1685242,
+      "txBytes": 35583
+    },
+    {
+      "at": 1798364032.8566523,
+      "cpuUsec": 4822906,
+      "memoryBytes": 750440448,
+      "memoryPeakBytes": 753889280,
+      "rxBytes": 1860736,
+      "txBytes": 38396
+    },
+    {
+      "at": 1798364033.64509,
+      "cpuUsec": 5326549,
+      "memoryBytes": 753623040,
+      "memoryPeakBytes": 757301248,
+      "rxBytes": 4201066,
+      "txBytes": 118338
+    },
+    {
+      "at": 1798364034.4207482,
+      "cpuUsec": 5717977,
+      "memoryBytes": 768966656,
+      "memoryPeakBytes": 768966656,
+      "rxBytes": 5800039,
+      "txBytes": 698128
+    },
+    {
+      "at": 1798364035.141473,
+      "cpuUsec": 6013364,
+      "memoryBytes": 774553600,
+      "memoryPeakBytes": 774770688,
+      "rxBytes": 9068365,
+      "txBytes": 719961
+    },
+    {
+      "at": 1798364035.7535138,
+      "cpuUsec": 6374774,
+      "memoryBytes": 783130624,
+      "memoryPeakBytes": 783380480,
+      "rxBytes": 11619328,
+      "txBytes": 739540
+    },
+    {
+      "at": 1798364036.4274132,
+      "cpuUsec": 6447586,
+      "memoryBytes": 783630336,
+      "memoryPeakBytes": 783630336,
+      "rxBytes": 11781908,
+      "txBytes": 743370
+    },
+    {
+      "at": 1798364037.1564403,
+      "cpuUsec": 6802089,
+      "memoryBytes": 793214976,
+      "memoryPeakBytes": 793214976,
+      "rxBytes": 20292909,
+      "txBytes": 808746
+    },
+    {
+      "at": 1798364037.8474534,
+      "cpuUsec": 7122976,
+      "memoryBytes": 807424000,
+      "memoryPeakBytes": 807899136,
+      "rxBytes": 33391775,
+      "txBytes": 2095641
+    }
+  ],
+  "durationSec": 16.353,
+  "cpuCoresAvg": 0.3726,
+  "memoryAvgMiB": 550.48,
+  "memoryMaxMiB": 770.02,
+  "memoryCgroupPeakMiB": 770.47,
+  "rxBytes": 33378971,
+  "txBytes": 2091338,
+  "rxMbps": 16.329,
+  "txMbps": 1.023,
+  "totalMbps": 17.352
+}

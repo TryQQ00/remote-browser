@@ -1,0 +1,444 @@
+{
+  "results": [
+    {
+      "label": "h264-15fps-1280x800-turn",
+      "isolatedViewerNetwork": false,
+      "topology": null,
+      "turnUrls": null,
+      "icePolicy": "relay",
+      "localCandidateTypes": {
+        "relay": 1
+      },
+      "remoteCandidateTypes": {
+        "relay": 1
+      },
+      "policyViolations": [],
+      "selectedCandidatePair": {
+        "localType": "relay",
+        "remoteType": "relay",
+        "protocol": "udp",
+        "relayProtocol": "udp",
+        "currentRoundTripTime": 0.001,
+        "availableOutgoingBitrate": 300000
+      },
+      "sidecarLocalCandidates": [
+        "candidate:4 1 UDP 505413887 172.18.0.2 49188 typ relay raddr 172.18.0.3 rport 54285"
+      ],
+      "timeToFirstFrameMs": 1207,
+      "reason": "duration_elapsed",
+      "errors": [],
+      "framesDecodedTotal": 175,
+      "framesDropped": 0,
+      "avgFps": 14.982293652955597,
+      "avgBitrateKbps": 1494.8304730772722,
+      "avgJitterBufferDelayMs": 1.2075485714285712,
+      "avgDecodeMsPerFrame": 1.0630342857142858,
+      "video": [
+        1280,
+        800
+      ],
+      "markerTransitions": {
+        "detected": 18,
+        "matched": 18,
+        "latencyMs": {
+          "min": 115.5,
+          "p50": 165.5,
+          "p95": 1032.5,
+          "max": 1032.5,
+          "mean": 222.88888888888889
+        }
+      },
+      "sender": {
+        "sampleSeconds": 16.003,
+        "containerCpuAvgCores": 0.6622,
+        "containerCpuMaxCores": 0.8928,
+        "gstCpuAvgCores": 0.111,
+        "gstCpuMaxCores": 0.2095,
+        "chromeCpuAvgCores": 0.4298,
+        "containerMemPeakMiB": 411.2
+      },
+      "turn": {
+        "cpuCoresAvg": 0.0676,
+        "memoryAvgMiB": 17.61,
+        "memoryMaxMiB": 18.68,
+        "rxMbps": 1.176,
+        "txMbps": 1.175,
+        "totalMbps": 2.351,
+        "durationSec": 16.122
+      },
+      "receiver": {
+        "cpuCoresAvg": 0.3183,
+        "memoryAvgMiB": 545.83,
+        "memoryMaxMiB": 765.54,
+        "rxMbps": 16.27,
+        "txMbps": 0.815
+      },
+      "snapshotAlignment": {
+        "pageOnly": true,
+        "clicksAligned": true,
+        "markerSampleValid": true,
+        "clickMaxAbsErrorPx": 0.53,
+        "unmatchedDots": [],
+        "edgeCoverage": {
+          "top_cyan": 0.9906,
+          "left_yellow": 1.0,
+          "right_lime": 1.0,
+          "bottom_orange": 0.9906
+        }
+      },
+      "coturn": {
+        "allocationsSuccess": 2,
+        "auth401": 2,
+        "createPermissionSuccess": 2,
+        "channelBindSuccess": 2,
+        "relayAddressesInLog": [],
+        "logLines": 28
+      },
+      "session": {
+        "crop": {
+          "left": 4,
+          "top": 87,
+          "right": 316,
+          "bottom": 113
+        },
+        "windowSize": "1600,1000",
+        "emulateViewport": "1280x800",
+        "turnServerCount": 1,
+        "sidecarTurnServerCount": 1,
+        "stopReason": "viewer_disconnected"
+      }
+    },
+    {
+      "label": "vp8-15fps-1280x800-turn",
+      "isolatedViewerNetwork": false,
+      "topology": null,
+      "turnUrls": null,
+      "icePolicy": "relay",
+      "localCandidateTypes": {
+        "relay": 1
+      },
+      "remoteCandidateTypes": {
+        "relay": 1
+      },
+      "policyViolations": [],
+      "selectedCandidatePair": {
+        "localType": "relay",
+        "remoteType": "relay",
+        "protocol": "udp",
+        "relayProtocol": "udp",
+        "currentRoundTripTime": 0.001,
+        "availableOutgoingBitrate": 300000
+      },
+      "sidecarLocalCandidates": [
+        "candidate:4 1 UDP 505413887 172.18.0.2 49163 typ relay raddr 172.18.0.3 rport 46000"
+      ],
+      "timeToFirstFrameMs": 1256,
+      "reason": "duration_elapsed",
+      "errors": [],
+      "framesDecodedTotal": 176,
+      "framesDropped": 0,
+      "avgFps": 14.945529846043037,
+      "avgBitrateKbps": 1368.126046637256,
+      "avgJitterBufferDelayMs": 7.6984318181818185,
+      "avgDecodeMsPerFrame": 2.584943181818182,
+      "video": [
+        1280,
+        800
+      ],
+      "markerTransitions": {
+        "detected": 17,
+        "matched": 17,
+        "latencyMs": {
+          "min": 100,
+          "p50": 149,
+          "p95": 836,
+          "max": 836,
+          "mean": 183.11764705882354
+        }
+      },
+      "sender": {
+        "sampleSeconds": 16.003,
+        "containerCpuAvgCores": 0.8593,
+        "containerCpuMaxCores": 1.6132,
+        "gstCpuAvgCores": 0.1964,
+        "gstCpuMaxCores": 0.4091,
+        "chromeCpuAvgCores": 0.4921,
+        "containerMemPeakMiB": 442.0
+      },
+      "turn": {
+        "cpuCoresAvg": 0.0697,
+        "memoryAvgMiB": 17.81,
+        "memoryMaxMiB": 18.97,
+        "rxMbps": 1.036,
+        "txMbps": 1.035,
+        "totalMbps": 2.07,
+        "durationSec": 16.417
+      },
+      "receiver": {
+        "cpuCoresAvg": 0.3508,
+        "memoryAvgMiB": 555.29,
+        "memoryMaxMiB": 756.97,
+        "rxMbps": 10.092,
+        "txMbps": 0.459
+      },
+      "snapshotAlignment": {
+        "pageOnly": true,
+        "clicksAligned": true,
+        "markerSampleValid": true,
+        "clickMaxAbsErrorPx": 0.52,
+        "unmatchedDots": [],
+        "edgeCoverage": {
+          "top_cyan": 0.9906,
+          "left_yellow": 1.0,
+          "right_lime": 1.0,
+          "bottom_orange": 0.9906
+        }
+      },
+      "coturn": {
+        "allocationsSuccess": 2,
+        "auth401": 2,
+        "createPermissionSuccess": 2,
+        "channelBindSuccess": 2,
+        "relayAddressesInLog": [],
+        "logLines": 18
+      },
+      "session": {
+        "crop": {
+          "left": 4,
+          "top": 87,
+          "right": 316,
+          "bottom": 113
+        },
+        "windowSize": "1600,1000",
+        "emulateViewport": "1280x800",
+        "turnServerCount": 1,
+        "sidecarTurnServerCount": 1,
+        "stopReason": "viewer_disconnected"
+      }
+    },
+    {
+      "label": "h264-15fps-1280x800-turn-isolated",
+      "isolatedViewerNetwork": true,
+      "topology": [
+        "﻿/rb-webrtc-poc-sender networks=rb-webrtc-poc-turn=172.18.0.3 ",
+        "/rb-webrtc-poc-receiver networks=rb-webrtc-poc-viewer=172.19.0.3 ",
+        "/rb-webrtc-poc-turn networks=rb-webrtc-poc-turn=172.18.0.2 rb-webrtc-poc-viewer=172.19.0.2"
+      ],
+      "turnUrls": null,
+      "icePolicy": "relay",
+      "localCandidateTypes": {
+        "relay": 1
+      },
+      "remoteCandidateTypes": {
+        "relay": 1
+      },
+      "policyViolations": [],
+      "selectedCandidatePair": {
+        "localType": "relay",
+        "remoteType": "relay",
+        "protocol": "udp",
+        "relayProtocol": "udp",
+        "currentRoundTripTime": 0.001,
+        "availableOutgoingBitrate": 300000
+      },
+      "sidecarLocalCandidates": [
+        "candidate:4 1 UDP 505413887 172.18.0.2 49175 typ relay raddr 172.18.0.3 rport 58136"
+      ],
+      "timeToFirstFrameMs": 1221,
+      "reason": "duration_elapsed",
+      "errors": [],
+      "framesDecodedTotal": 176,
+      "framesDropped": 0,
+      "avgFps": 14.977578475336323,
+      "avgBitrateKbps": 1490.2651121076233,
+      "avgJitterBufferDelayMs": 2.6028238636363636,
+      "avgDecodeMsPerFrame": 0.9993579545454544,
+      "video": [
+        1280,
+        800
+      ],
+      "markerTransitions": {
+        "detected": 17,
+        "matched": 17,
+        "latencyMs": {
+          "min": 82,
+          "p50": 117,
+          "p95": 253,
+          "max": 253,
+          "mean": 126.17647058823529
+        }
+      },
+      "sender": {
+        "sampleSeconds": 16.004,
+        "containerCpuAvgCores": 0.6559,
+        "containerCpuMaxCores": 0.9679,
+        "gstCpuAvgCores": 0.1265,
+        "gstCpuMaxCores": 0.2391,
+        "chromeCpuAvgCores": 0.4276,
+        "containerMemPeakMiB": 401.5
+      },
+      "turn": {
+        "cpuCoresAvg": 0.076,
+        "memoryAvgMiB": 13.59,
+        "memoryMaxMiB": 15.41,
+        "rxMbps": 1.176,
+        "txMbps": 1.176,
+        "totalMbps": 2.352,
+        "durationSec": 16.108
+      },
+      "receiver": {
+        "cpuCoresAvg": 0.3707,
+        "memoryAvgMiB": 560.49,
+        "memoryMaxMiB": 777.47,
+        "rxMbps": 23.994,
+        "txMbps": 1.181
+      },
+      "snapshotAlignment": {
+        "pageOnly": true,
+        "clicksAligned": true,
+        "markerSampleValid": true,
+        "clickMaxAbsErrorPx": 0.51,
+        "unmatchedDots": [],
+        "edgeCoverage": {
+          "top_cyan": 0.9906,
+          "left_yellow": 1.0,
+          "right_lime": 1.0,
+          "bottom_orange": 0.9906
+        }
+      },
+      "coturn": {
+        "allocationsSuccess": 2,
+        "auth401": 2,
+        "createPermissionSuccess": 2,
+        "channelBindSuccess": 2,
+        "relayAddressesInLog": [],
+        "logLines": 22
+      },
+      "session": {
+        "crop": {
+          "left": 4,
+          "top": 87,
+          "right": 316,
+          "bottom": 113
+        },
+        "windowSize": "1600,1000",
+        "emulateViewport": "1280x800",
+        "turnServerCount": 1,
+        "sidecarTurnServerCount": 1,
+        "stopReason": "viewer_disconnected"
+      }
+    },
+    {
+      "label": "vp8-15fps-1280x800-turn-isolated",
+      "isolatedViewerNetwork": true,
+      "topology": [
+        "﻿/rb-webrtc-poc-sender networks=rb-webrtc-poc-turn=172.18.0.3 ",
+        "/rb-webrtc-poc-receiver networks=rb-webrtc-poc-viewer=172.19.0.3 ",
+        "/rb-webrtc-poc-turn networks=rb-webrtc-poc-turn=172.18.0.2 rb-webrtc-poc-viewer=172.19.0.2"
+      ],
+      "turnUrls": null,
+      "icePolicy": "relay",
+      "localCandidateTypes": {
+        "relay": 1
+      },
+      "remoteCandidateTypes": {
+        "relay": 1
+      },
+      "policyViolations": [],
+      "selectedCandidatePair": {
+        "localType": "relay",
+        "remoteType": "relay",
+        "protocol": "udp",
+        "relayProtocol": "udp",
+        "currentRoundTripTime": 0.001,
+        "availableOutgoingBitrate": 300000
+      },
+      "sidecarLocalCandidates": [
+        "candidate:4 1 UDP 505413887 172.18.0.2 49197 typ relay raddr 172.18.0.3 rport 34512"
+      ],
+      "timeToFirstFrameMs": 1428,
+      "reason": "duration_elapsed",
+      "errors": [],
+      "framesDecodedTotal": 172,
+      "framesDropped": 0,
+      "avgFps": 14.90751817428913,
+      "avgBitrateKbps": 1300.0747216343057,
+      "avgJitterBufferDelayMs": 5.46279190751445,
+      "avgDecodeMsPerFrame": 2.529674418604651,
+      "video": [
+        1280,
+        800
+      ],
+      "markerTransitions": {
+        "detected": 17,
+        "matched": 17,
+        "latencyMs": {
+          "min": 100.5,
+          "p50": 132.5,
+          "p95": 685.5,
+          "max": 685.5,
+          "mean": 162.97058823529412
+        }
+      },
+      "sender": {
+        "sampleSeconds": 16.002,
+        "containerCpuAvgCores": 0.8491,
+        "containerCpuMaxCores": 1.391,
+        "gstCpuAvgCores": 0.21,
+        "gstCpuMaxCores": 0.5087,
+        "chromeCpuAvgCores": 0.4894,
+        "containerMemPeakMiB": 446.6
+      },
+      "turn": {
+        "cpuCoresAvg": 0.0751,
+        "memoryAvgMiB": 17.58,
+        "memoryMaxMiB": 18.68,
+        "rxMbps": 0.997,
+        "txMbps": 0.996,
+        "totalMbps": 1.993,
+        "durationSec": 15.833
+      },
+      "receiver": {
+        "cpuCoresAvg": 0.3726,
+        "memoryAvgMiB": 550.48,
+        "memoryMaxMiB": 770.02,
+        "rxMbps": 16.329,
+        "txMbps": 1.023
+      },
+      "snapshotAlignment": {
+        "pageOnly": true,
+        "clicksAligned": true,
+        "markerSampleValid": true,
+        "clickMaxAbsErrorPx": 0.56,
+        "unmatchedDots": [],
+        "edgeCoverage": {
+          "top_cyan": 0.9903,
+          "left_yellow": 1.0,
+          "right_lime": 1.0,
+          "bottom_orange": 0.9906
+        }
+      },
+      "coturn": {
+        "allocationsSuccess": 2,
+        "auth401": 2,
+        "createPermissionSuccess": 2,
+        "channelBindSuccess": 2,
+        "relayAddressesInLog": [],
+        "logLines": 18
+      },
+      "session": {
+        "crop": {
+          "left": 4,
+          "top": 87,
+          "right": 316,
+          "bottom": 113
+        },
+        "windowSize": "1600,1000",
+        "emulateViewport": "1280x800",
+        "turnServerCount": 1,
+        "sidecarTurnServerCount": 1,
+        "stopReason": "viewer_disconnected"
+      }
+    }
+  ]
+}

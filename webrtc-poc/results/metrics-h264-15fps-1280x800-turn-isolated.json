@@ -1,0 +1,1427 @@
+{
+  "label": "h264-15fps-1280x800-turn-isolated",
+  "startedAt": 1798364185246,
+  "endedAt": 1798364201249,
+  "seconds": 16.004,
+  "interval": 1.0,
+  "cgroupVersion": "v2",
+  "cpusLimit": 2.0,
+  "osCpus": 12,
+  "cpuModel": "12th Gen Intel(R) Core(TM) i5-12400F",
+  "loadavg": [
+    0.8447265625,
+    0.8134765625,
+    0.63916015625
+  ],
+  "container": {
+    "samples": 16,
+    "avgCores": 0.6559,
+    "maxCores": 0.9679,
+    "p95Cores": 0.9679
+  },
+  "maxContainerMemBytes": 421031936,
+  "memLimitBytes": 2147483648,
+  "categories": {
+    "chrome": {
+      "samples": 16,
+      "avgCores": 0.4276,
+      "maxCores": 0.6898,
+      "p95Cores": 0.6898,
+      "avgRssBytes": 1379980288,
+      "maxRssBytes": 1406357504,
+      "avgCount": 12.88
+    },
+    "gst": {
+      "samples": 16,
+      "avgCores": 0.1265,
+      "maxCores": 0.2391,
+      "p95Cores": 0.2391,
+      "avgRssBytes": 68498176,
+      "maxRssBytes": 91684864,
+      "avgCount": 0.75
+    },
+    "signal": {
+      "samples": 16,
+      "avgCores": 0.0031,
+      "maxCores": 0.02,
+      "p95Cores": 0.02,
+      "avgRssBytes": 33697280,
+      "maxRssBytes": 34795520,
+      "avgCount": 1.0
+    },
+    "xvfb": {
+      "samples": 16,
+      "avgCores": 0.04,
+      "maxCores": 0.0697,
+      "p95Cores": 0.0697,
+      "avgRssBytes": 94367488,
+      "maxRssBytes": 96038912,
+      "avgCount": 1.0
+    },
+    "desktop": {
+      "samples": 16,
+      "avgCores": 0.0006,
+      "maxCores": 0.01,
+      "p95Cores": 0.01,
+      "avgRssBytes": 22544384,
+      "maxRssBytes": 22544384,
+      "avgCount": 3.0
+    },
+    "python-other": {
+      "samples": 16,
+      "avgCores": 0.0044,
+      "maxCores": 0.0699,
+      "p95Cores": 0.0699,
+      "avgRssBytes": 33769728,
+      "maxRssBytes": 60702720,
+      "avgCount": 1.12
+    },
+    "other": {
+      "samples": 16,
+      "avgCores": 0.0025,
+      "maxCores": 0.01,
+      "p95Cores": 0.01,
+      "avgRssBytes": 23566336,
+      "maxRssBytes": 23810048,
+      "avgCount": 7.0
+    }
+  },
+  "samples": [
+    {
+      "t": 1798364186248,
+      "elapsed": 1.002,
+      "containerCores": 0.4173,
+      "containerMemBytes": 348184576,
+      "categories": {
+        "chrome": {
+          "cores": 0.3691,
+          "rssBytes": 1400889344,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.0,
+          "rssBytes": 0,
+          "count": 0,
+          "pids": []
+        },
+        "signal": {
+          "cores": 0.0,
+          "rssBytes": 33280000,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.02,
+          "rssBytes": 89006080,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.0,
+          "rssBytes": 23404544,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            424,
+            425
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364187250,
+      "elapsed": 2.004,
+      "containerCores": 0.7481,
+      "containerMemBytes": 409649152,
+      "categories": {
+        "chrome": {
+          "cores": 0.2994,
+          "rssBytes": 1401532416,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.0,
+          "rssBytes": 88702976,
+          "count": 1,
+          "pids": [
+            453
+          ]
+        },
+        "signal": {
+          "cores": 0.02,
+          "rssBytes": 33439744,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0399,
+          "rssBytes": 95633408,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.01,
+          "rssBytes": 23437312,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            466
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364188252,
+      "elapsed": 3.007,
+      "containerCores": 0.5756,
+      "containerMemBytes": 404971520,
+      "categories": {
+        "chrome": {
+          "cores": 0.3292,
+          "rssBytes": 1386295296,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.2095,
+          "rssBytes": 91521024,
+          "count": 1,
+          "pids": [
+            453
+          ]
+        },
+        "signal": {
+          "cores": 0.0,
+          "rssBytes": 33447936,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0399,
+          "rssBytes": 96022528,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.0,
+          "rssBytes": 23453696,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            466
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364189255,
+      "elapsed": 4.009,
+      "containerCores": 0.6364,
+      "containerMemBytes": 416419840,
+      "categories": {
+        "chrome": {
+          "cores": 0.3192,
+          "rssBytes": 1384939520,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.1696,
+          "rssBytes": 91537408,
+          "count": 1,
+          "pids": [
+            453
+          ]
+        },
+        "signal": {
+          "cores": 0.01,
+          "rssBytes": 33460224,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0399,
+          "rssBytes": 96022528,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 53948416,
+          "count": 2,
+          "pids": [
+            198,
+            474
+          ]
+        },
+        "other": {
+          "cores": 0.0,
+          "rssBytes": 23416832,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            473
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364190257,
+      "elapsed": 5.011,
+      "containerCores": 0.558,
+      "containerMemBytes": 421031936,
+      "categories": {
+        "chrome": {
+          "cores": 0.2894,
+          "rssBytes": 1386987520,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.1397,
+          "rssBytes": 91545600,
+          "count": 1,
+          "pids": [
+            453
+          ]
+        },
+        "signal": {
+          "cores": 0.0,
+          "rssBytes": 33460224,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0299,
+          "rssBytes": 96022528,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0699,
+          "rssBytes": 60702720,
+          "count": 2,
+          "pids": [
+            198,
+            474
+          ]
+        },
+        "other": {
+          "cores": 0.0,
+          "rssBytes": 23429120,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            473
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364191260,
+      "elapsed": 6.015,
+      "containerCores": 0.5578,
+      "containerMemBytes": 402894848,
+      "categories": {
+        "chrome": {
+          "cores": 0.3388,
+          "rssBytes": 1387630592,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.1594,
+          "rssBytes": 91545600,
+          "count": 1,
+          "pids": [
+            453
+          ]
+        },
+        "signal": {
+          "cores": 0.0,
+          "rssBytes": 33460224,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0498,
+          "rssBytes": 96022528,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.01,
+          "rssBytes": 23519232,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            480
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364192263,
+      "elapsed": 7.018,
+      "containerCores": 0.5737,
+      "containerMemBytes": 404246528,
+      "categories": {
+        "chrome": {
+          "cores": 0.339,
+          "rssBytes": 1389039616,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.1994,
+          "rssBytes": 91549696,
+          "count": 1,
+          "pids": [
+            453
+          ]
+        },
+        "signal": {
+          "cores": 0.0,
+          "rssBytes": 33460224,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0399,
+          "rssBytes": 96022528,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.01,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.0,
+          "rssBytes": 23531520,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            480
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364193267,
+      "elapsed": 8.021,
+      "containerCores": 0.614,
+      "containerMemBytes": 402903040,
+      "categories": {
+        "chrome": {
+          "cores": 0.3687,
+          "rssBytes": 1388666880,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.1893,
+          "rssBytes": 91549696,
+          "count": 1,
+          "pids": [
+            453
+          ]
+        },
+        "signal": {
+          "cores": 0.0,
+          "rssBytes": 33460224,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0399,
+          "rssBytes": 96022528,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.0,
+          "rssBytes": 23429120,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            481
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364194269,
+      "elapsed": 9.024,
+      "containerCores": 0.6152,
+      "containerMemBytes": 404082688,
+      "categories": {
+        "chrome": {
+          "cores": 0.389,
+          "rssBytes": 1389342720,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.1796,
+          "rssBytes": 91549696,
+          "count": 1,
+          "pids": [
+            453
+          ]
+        },
+        "signal": {
+          "cores": 0.0,
+          "rssBytes": 33460224,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0399,
+          "rssBytes": 96038912,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.01,
+          "rssBytes": 23433216,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            481
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364195273,
+      "elapsed": 10.028,
+      "containerCores": 0.9679,
+      "containerMemBytes": 406114304,
+      "categories": {
+        "chrome": {
+          "cores": 0.6077,
+          "rssBytes": 1390153728,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.2391,
+          "rssBytes": 91549696,
+          "count": 1,
+          "pids": [
+            453
+          ]
+        },
+        "signal": {
+          "cores": 0.0,
+          "rssBytes": 33460224,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0697,
+          "rssBytes": 96038912,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.0,
+          "rssBytes": 23527424,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            509
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364196276,
+      "elapsed": 11.03,
+      "containerCores": 0.6704,
+      "containerMemBytes": 409034752,
+      "categories": {
+        "chrome": {
+          "cores": 0.4388,
+          "rssBytes": 1393618944,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.1695,
+          "rssBytes": 91549696,
+          "count": 1,
+          "pids": [
+            453
+          ]
+        },
+        "signal": {
+          "cores": 0.0,
+          "rssBytes": 33460224,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0399,
+          "rssBytes": 96038912,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.0,
+          "rssBytes": 23740416,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            509
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364197279,
+      "elapsed": 12.033,
+      "containerCores": 0.6031,
+      "containerMemBytes": 410828800,
+      "categories": {
+        "chrome": {
+          "cores": 0.389,
+          "rssBytes": 1395007488,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.1795,
+          "rssBytes": 91684864,
+          "count": 1,
+          "pids": [
+            453
+          ]
+        },
+        "signal": {
+          "cores": 0.01,
+          "rssBytes": 33460224,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0399,
+          "rssBytes": 96038912,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.0,
+          "rssBytes": 23703552,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            510
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364198282,
+      "elapsed": 13.036,
+      "containerCores": 0.6932,
+      "containerMemBytes": 415641600,
+      "categories": {
+        "chrome": {
+          "cores": 0.4484,
+          "rssBytes": 1399611392,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.1893,
+          "rssBytes": 91684864,
+          "count": 1,
+          "pids": [
+            453
+          ]
+        },
+        "signal": {
+          "cores": 0.0,
+          "rssBytes": 33460224,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0399,
+          "rssBytes": 96038912,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.01,
+          "rssBytes": 23703552,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            510
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364199286,
+      "elapsed": 14.04,
+      "containerCores": 0.8843,
+      "containerMemBytes": 365432832,
+      "categories": {
+        "chrome": {
+          "cores": 0.6078,
+          "rssBytes": 1406357504,
+          "count": 13,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            362,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.0,
+          "rssBytes": 0,
+          "count": 0,
+          "pids": []
+        },
+        "signal": {
+          "cores": 0.01,
+          "rssBytes": 34795520,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0399,
+          "rssBytes": 89636864,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.0,
+          "rssBytes": 23756800,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            547
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364200289,
+      "elapsed": 15.043,
+      "containerCores": 0.6643,
+      "containerMemBytes": 357298176,
+      "categories": {
+        "chrome": {
+          "cores": 0.618,
+          "rssBytes": 1289428992,
+          "count": 12,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.0,
+          "rssBytes": 0,
+          "count": 0,
+          "pids": []
+        },
+        "signal": {
+          "cores": 0.0,
+          "rssBytes": 34795520,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0399,
+          "rssBytes": 89636864,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.0,
+          "rssBytes": 23764992,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            547
+          ]
+        }
+      }
+    },
+    {
+      "t": 1798364201246,
+      "elapsed": 16.0,
+      "containerCores": 0.7151,
+      "containerMemBytes": 361902080,
+      "categories": {
+        "chrome": {
+          "cores": 0.6898,
+          "rssBytes": 1290182656,
+          "count": 12,
+          "pids": [
+            34,
+            44,
+            46,
+            51,
+            52,
+            76,
+            77,
+            82,
+            147,
+            160,
+            394,
+            442
+          ]
+        },
+        "gst": {
+          "cores": 0.0,
+          "rssBytes": 0,
+          "count": 0,
+          "pids": []
+        },
+        "signal": {
+          "cores": 0.0,
+          "rssBytes": 34795520,
+          "count": 1,
+          "pids": [
+            25
+          ]
+        },
+        "xvfb": {
+          "cores": 0.0314,
+          "rssBytes": 89636864,
+          "count": 1,
+          "pids": [
+            12
+          ]
+        },
+        "desktop": {
+          "cores": 0.0,
+          "rssBytes": 22544384,
+          "count": 3,
+          "pids": [
+            16,
+            22,
+            24
+          ]
+        },
+        "python-other": {
+          "cores": 0.0,
+          "rssBytes": 30404608,
+          "count": 1,
+          "pids": [
+            198
+          ]
+        },
+        "other": {
+          "cores": 0.0,
+          "rssBytes": 23810048,
+          "count": 7,
+          "pids": [
+            1,
+            7,
+            18,
+            41,
+            42,
+            425,
+            557
+          ]
+        }
+      }
+    }
+  ]
+}
