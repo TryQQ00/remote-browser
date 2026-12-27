@@ -380,7 +380,7 @@ protocol 34, server 43, browser-agent 32, web 9, telegram-bot 8; 0 падени�
 - VisualViewport-пиннинг, keyboard button, `focusState` в Chromium mobile emulation;
 - latest-frame-wins, quiet-window trailing-кадр и сброс trailing-кадра при скрытии вкладки.
 
-Дополнительно: `node scripts/testing/secret-scan.mjs` проверил **224 tracked-файла**
+Дополнительно: `node scripts/testing/secret-scan.mjs` проверил **263 tracked-файла**
 (высокоэнтропийные форматы ключей/токенов и опасные имена файлов) — чисто;
 известные production-секреты в отслеживаемых файлах не найдены. `npm audit --omit=dev`
 и полный `npm audit` — **0 уязвимостей**. Шаг `secret-scan` добавлен в CI.
@@ -445,6 +445,8 @@ browser-1 как canary, затем browser-2…5. Проверка canary вы�
 - `/workspace` открылся, canvas 1280×800, overlay скрыт, `conn-pill connected`;
 - панель «Диагностика потока» показала WebSocket (JPEG), RTT, FPS, битрейт,
   разрешение и возраст кадра;
+- повторная проверка resize: клиент отправил `resize 1440×770`, агент подтвердил
+  `viewport 1440×770`, canvas стал `1440×770` (UI↔agent resize работает);
 - `/api/admin/connections` вернул `frameStats` (received=sent, coalesced=0,
   buffered=0); `/api/admin/audit` содержал `workspace_connected`,
   `workspace_disconnected` и `logout`; `pageErrors=0`; logout вернул 204;
