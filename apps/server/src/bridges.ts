@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from "fastify";
 import WebSocket, { type RawData } from "ws";
 import {
   agentEventSchema,
+  BINARY_FRAME_JPEG,
   clientMessageSchema,
   type AgentCommand,
   type ClientMessage,
@@ -18,6 +19,7 @@ import type { TrafficCounter } from "./traffic.js";
 import type { ErrorReporter } from "./errorReporter.js";
 import type { EnsuredWorkspace } from "./workspaces.js";
 import { deriveAgentInternalSecret } from "./agentSecrets.js";
+import { LatestFramePump, type FramePumpStats } from "./framePump.js";
 
 interface Bridge {
   id: string;
@@ -36,6 +38,9 @@ interface Bridge {
   remoteAddress: string;
   closed: boolean;
   errorQueued: boolean;
+  framePump: LatestFramePump | null;
+  pendingMove: AgentCommand | null;
+  moveTimer: NodeJS.Timeout | null;
 }
 
 export interface ConnectionInfo {
@@ -50,6 +55,7 @@ export interface ConnectionInfo {
   lastActivityAt: number;
   remoteAddress: string;
   agentReady: boolean;
+  frameStats: FramePumpStats | null;
 }
 
 function rawDataToBuffer(data: RawData): Buffer {
@@ -60,6 +66,12 @@ function rawDataToBuffer(data: RawData): Buffer {
 
 function isOpen(socket: WebSocket | null): boolean {
   return socket?.readyState === WebSocket.OPEN;
+}
+
+function isMoveCommand(command: AgentCommand): boolean {
+  return (
+    (command.type === "mouse" || command.type === "touch") && command.action === "move"
+  );
 }
 
 export class ConnectionManager {
@@ -103,7 +115,18 @@ export class ConnectionManager {
       remoteAddress,
       closed: false,
       errorQueued: false,
+      framePump: null,
+      pendingMove: null,
+      moveTimer: null,
     };
+    bridge.framePump = new LatestFramePump({
+      isOpen: () => isOpen(bridge.clientSocket),
+      bufferedAmount: () => bridge.clientSocket.bufferedAmount,
+      send: (frame) => {
+        bridge.clientSocket.send(frame, { binary: true });
+        this.traffic.addOut(frame.length);
+      },
+    });
     this.bridges.set(bridge.userId, bridge);
     this.persistActivity(bridge, true);
     this.attachClient(bridge);
@@ -135,11 +158,9 @@ export class ConnectionManager {
       if (bridge.closed) return;
       if (isBinary) {
         const buffer = rawDataToBuffer(data);
-        if (buffer.length === 0) return;
-        if (isOpen(bridge.clientSocket)) {
-          bridge.clientSocket.send(buffer, { binary: true });
-          this.traffic.addOut(buffer.length);
-        }
+        if (buffer.length < 3 || buffer[0] !== BINARY_FRAME_JPEG) return;
+        if (buffer[1] !== 0xff || buffer[2] !== 0xd8) return;
+        bridge.framePump?.push(buffer);
         return;
       }
       const text = data.toString();
@@ -181,6 +202,7 @@ export class ConnectionManager {
       this.logger.warn({ code, slot: bridge.slot.id }, "browser agent connection closed");
       bridge.closed = true;
       this.bridges.delete(bridge.userId);
+      this.clearBridgeStream(bridge);
       if (isOpen(bridge.clientSocket) && !bridge.errorQueued) {
         bridge.errorQueued = true;
         this.sendClientJson(bridge, {
@@ -241,10 +263,10 @@ export class ConnectionManager {
           });
           return;
         }
-        bridge.pending.push(command);
+        this.pushPendingCommand(bridge, command);
         return;
       }
-      this.sendToAgent(bridge, command);
+      this.dispatchAgentCommand(bridge, command);
     });
 
     socket.on("close", () => {
@@ -284,7 +306,43 @@ export class ConnectionManager {
     return message;
   }
 
-  private sendToAgent(bridge: Bridge, command: AgentCommand): void {
+  private pushPendingCommand(bridge: Bridge, command: AgentCommand): void {
+    const last = bridge.pending[bridge.pending.length - 1];
+    if (last && isMoveCommand(command) && isMoveCommand(last)) {
+      bridge.pending[bridge.pending.length - 1] = command;
+      return;
+    }
+    bridge.pending.push(command);
+  }
+
+  private dispatchAgentCommand(bridge: Bridge, command: AgentCommand): void {
+    if (isMoveCommand(command)) {
+      bridge.pendingMove = command;
+      if (!bridge.moveTimer) {
+        bridge.moveTimer = setTimeout(() => {
+          bridge.moveTimer = null;
+          const pending = bridge.pendingMove;
+          bridge.pendingMove = null;
+          if (pending) this.sendToAgentNow(bridge, pending);
+        }, 4);
+      }
+      return;
+    }
+    this.flushPendingMove(bridge);
+    this.sendToAgentNow(bridge, command);
+  }
+
+  private flushPendingMove(bridge: Bridge): void {
+    if (bridge.moveTimer) {
+      clearTimeout(bridge.moveTimer);
+      bridge.moveTimer = null;
+    }
+    const pending = bridge.pendingMove;
+    bridge.pendingMove = null;
+    if (pending) this.sendToAgentNow(bridge, pending);
+  }
+
+  private sendToAgentNow(bridge: Bridge, command: AgentCommand): void {
     if (!isOpen(bridge.agentSocket)) return;
     const encoded = JSON.stringify(command);
     try {
@@ -299,8 +357,18 @@ export class ConnectionManager {
     const pending = bridge.pending;
     bridge.pending = [];
     for (const command of pending) {
-      this.sendToAgent(bridge, command);
+      this.sendToAgentNow(bridge, command);
     }
+  }
+
+  private clearBridgeStream(bridge: Bridge): void {
+    if (bridge.moveTimer) {
+      clearTimeout(bridge.moveTimer);
+      bridge.moveTimer = null;
+    }
+    bridge.pendingMove = null;
+    bridge.framePump?.close();
+    bridge.framePump = null;
   }
 
   private sendClientJson(bridge: Bridge, event: object): void {
@@ -339,6 +407,7 @@ export class ConnectionManager {
       lastActivityAt: bridge.lastActivityAt,
       remoteAddress: bridge.remoteAddress,
       agentReady: bridge.agentReady,
+      frameStats: bridge.framePump?.getStats() ?? null,
     }));
   }
 
@@ -404,6 +473,7 @@ export class ConnectionManager {
       // ignore
     }
     bridge.pending = [];
+    this.clearBridgeStream(bridge);
   }
 
   private removeBridge(bridge: Bridge): void {
@@ -413,6 +483,7 @@ export class ConnectionManager {
     if (bridge.closed) return;
     bridge.closed = true;
     bridge.pending = [];
+    this.clearBridgeStream(bridge);
     try {
       bridge.agentSocket?.close(1000, "client_closed");
     } catch {
