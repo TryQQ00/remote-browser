@@ -380,6 +380,11 @@ protocol 34, server 43, browser-agent 32, web 9, telegram-bot 8; 0 падени�
 - VisualViewport-пиннинг, keyboard button, `focusState` в Chromium mobile emulation;
 - latest-frame-wins, quiet-window trailing-кадр и сброс trailing-кадра при скрытии вкладки.
 
+Дополнительно: `node scripts/testing/secret-scan.mjs` проверил **224 tracked-файла**
+(высокоэнтропийные форматы ключей/токенов и опасные имена файлов) — чисто;
+известные production-секреты в отслеживаемых файлах не найдены. `npm audit --omit=dev`
+и полный `npm audit` — **0 уязвимостей**. Шаг `secret-scan` добавлен в CI.
+
 ### 9.2 Мобильный ввод: Chromium mobile emulation
 
 Отдельный runtime-harness с моками API/WebSocket проверил **40/40** сценариев:

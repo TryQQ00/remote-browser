@@ -22,6 +22,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - run: node scripts/testing/secret-scan.mjs
       - run: npm ci
       - run: npm run build
       - run: npm run typecheck
