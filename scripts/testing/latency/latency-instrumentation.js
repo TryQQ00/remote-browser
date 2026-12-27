@@ -1,0 +1,488 @@
+/*
+ * Page-side instrumentation for the Remote Browser latency harness.
+ *
+ * measure-latency.mjs injects this file into the local workspace page (the
+ * browser UI that opens the WebSocket and draws remote JPEG frames onto
+ * <canvas class="browser-canvas">). It does not touch the remote browser or
+ * the server. It records:
+ *
+ *   - outgoing WebSocket sends (timestamp, JSON type, client bufferedAmount);
+ *   - incoming binary frames (arrival timestamp, byte length);
+ *   - canvas 2D drawImage() calls on the remote-screen canvas;
+ *   - the centre pixel of the first canvas draw matching an expected colour;
+ *   - periodic WebSocket.bufferedAmount samples;
+ *   - window keydown timestamps (to separate local UI handling from the send).
+ *
+ * Nothing here sends data anywhere; the harness reads window.__rbLatency via
+ * Playwright evaluate() at the end of each scenario.
+ *
+ * Config comes from window.__rbLatencyConfig, injected immediately before this
+ * file by measure-latency.mjs:
+ *   { initialRgb: [r,g,b], initialTolerance, paletteTolerance, bufferedSampleMs }
+ */
+(() => {
+  if (window.top !== window) return;
+  if (window.__rbLatency && window.__rbLatency.version === 1) return;
+
+  const CONFIG = window.__rbLatencyConfig || {};
+  const INITIAL_RGB = Array.isArray(CONFIG.initialRgb) ? CONFIG.initialRgb.slice(0, 3) : [30, 58, 138];
+  const INITIAL_TOLERANCE = Number.isFinite(CONFIG.initialTolerance) ? CONFIG.initialTolerance : 45;
+  const PALETTE_TOLERANCE = Number.isFinite(CONFIG.paletteTolerance) ? CONFIG.paletteTolerance : 60;
+  const BUFFERED_SAMPLE_MS = Number.isFinite(CONFIG.bufferedSampleMs) ? CONFIG.bufferedSampleMs : 100;
+  const MAX_ERRORS = 25;
+
+  const now = () => performance.now();
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const state = {
+    initialSeen: false,
+    awaitColor: null,
+    activeProbe: null,
+    probes: [],
+    pendingPings: new Map(),
+    lastDomKeydown: null,
+    lastTabs: null,
+    nextNonce: 1,
+    socketList: [],
+    recording: {
+      frames: [],
+      draws: [],
+      sends: [],
+      bufferedSamples: [],
+    },
+    counters: {
+      frames: 0,
+      draws: 0,
+      keyDownSends: 0,
+    },
+    errors: [],
+  };
+
+  function pushError(message) {
+    if (state.errors.length < MAX_ERRORS) state.errors.push(String(message));
+  }
+
+  function armInitial() {
+    state.initialSeen = false;
+    state.awaitColor = {
+      rgb: INITIAL_RGB,
+      tolerance: INITIAL_TOLERANCE,
+      seen: false,
+      seenAt: null,
+      measured: null,
+      distance: null,
+    };
+  }
+
+  function resetScenario() {
+    state.recording.frames.length = 0;
+    state.recording.draws.length = 0;
+    state.recording.sends.length = 0;
+    state.recording.bufferedSamples.length = 0;
+    state.probes.length = 0;
+    state.activeProbe = null;
+    state.pendingPings.clear();
+    state.lastDomKeydown = null;
+    state.counters.frames = 0;
+    state.counters.draws = 0;
+    state.counters.keyDownSends = 0;
+    state.errors.length = 0;
+    armInitial();
+    return true;
+  }
+
+  // ---- WebSocket tracing -------------------------------------------------
+
+  const NativeWebSocket = window.WebSocket;
+
+  function traceSocket(socket) {
+    state.socketList.push(socket);
+    socket.addEventListener("message", (event) => {
+      const t = now();
+      const data = event.data;
+      if (data instanceof ArrayBuffer) {
+        state.recording.frames.push({
+          t,
+          bytes: data.byteLength,
+          outBuffered: socket.bufferedAmount,
+        });
+        state.counters.frames += 1;
+        return;
+      }
+      if (typeof data === "string") {
+        let message = null;
+        try {
+          message = JSON.parse(data);
+        } catch {
+          return;
+        }
+        if (!message || typeof message !== "object") return;
+        if (message.type === "pong" && typeof message.nonce === "number") {
+          const pending = state.pendingPings.get(message.nonce);
+          if (pending) {
+            pending.pongAt = t;
+            state.pendingPings.delete(message.nonce);
+          }
+        } else if (message.type === "tabs" && Array.isArray(message.tabs)) {
+          state.lastTabs = message.tabs.map((tab) => ({
+            id: tab && tab.id,
+            title: tab && tab.title,
+            url: tab && tab.url,
+            active: !!(tab && tab.active),
+          }));
+        }
+      }
+    });
+    socket.addEventListener("close", () => {
+      const index = state.socketList.indexOf(socket);
+      if (index !== -1) state.socketList.splice(index, 1);
+    });
+  }
+
+  if (typeof NativeWebSocket === "function") {
+    class TracedWebSocket extends NativeWebSocket {
+      constructor(url, protocols) {
+        if (protocols === undefined) super(url);
+        else super(url, protocols);
+        traceSocket(this);
+      }
+
+      send(data) {
+        const t = now();
+        const bufferedBefore = this.bufferedAmount;
+        let parsed = null;
+        if (typeof data === "string") {
+          try {
+            parsed = JSON.parse(data);
+          } catch {
+            parsed = null;
+          }
+        }
+        super.send(data);
+        const bufferedAfter = this.bufferedAmount;
+        const kind = parsed && typeof parsed === "object" ? parsed.type : null;
+        state.recording.sends.push({
+          t,
+          type: kind,
+          action: parsed && typeof parsed === "object" && parsed.action ? parsed.action : null,
+          key: parsed && typeof parsed === "object" && parsed.key ? parsed.key : null,
+          bytes:
+            typeof data === "string"
+              ? data.length
+              : data && typeof data.byteLength === "number"
+                ? data.byteLength
+                : null,
+          bufferedBefore,
+          bufferedAfter,
+        });
+        if (parsed && parsed.type === "key" && parsed.action === "down") {
+          state.counters.keyDownSends += 1;
+          const probe = state.activeProbe !== null ? state.probes[state.activeProbe] : null;
+          if (probe && probe.sendAt === null && parsed.key === probe.key) {
+            probe.sendAt = t;
+            const dom = state.lastDomKeydown;
+            probe.domKeydownAt = dom && dom.key === parsed.key ? dom.t : null;
+            probe.localHandlingMs = probe.domKeydownAt !== null ? t - probe.domKeydownAt : null;
+          }
+        }
+        if (parsed && parsed.type === "ping" && typeof parsed.nonce === "number") {
+          const pending = state.pendingPings.get(parsed.nonce);
+          if (pending && pending.sentAt === null) pending.sentAt = t;
+        }
+      }
+    }
+    window.WebSocket = TracedWebSocket;
+  }
+
+  function openSocket() {
+    for (let index = state.socketList.length - 1; index >= 0; index -= 1) {
+      const socket = state.socketList[index];
+      if (socket && socket.readyState === 1) return socket;
+    }
+    return null;
+  }
+
+  // Outgoing bufferedAmount is sampled lazily: this is the only queue the local
+  // UI can observe without server cooperation. Server-side frame-pump stats are
+  // read separately through the admin API when the commit exposes them.
+  if (BUFFERED_SAMPLE_MS > 0) {
+    setInterval(() => {
+      try {
+        let open = 0;
+        let amount = 0;
+        for (const socket of state.socketList) {
+          if (socket && socket.readyState === 1) {
+            open += 1;
+            if (socket.bufferedAmount > amount) amount = socket.bufferedAmount;
+          }
+        }
+        if (open > 0) {
+          state.recording.bufferedSamples.push({ t: now(), amount, open });
+        }
+      } catch (error) {
+        pushError("buffered sample: " + (error && error.message ? error.message : String(error)));
+      }
+    }, BUFFERED_SAMPLE_MS);
+  }
+
+  // ---- DOM keydown timestamps -------------------------------------------
+
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      state.lastDomKeydown = { key: event.key, code: event.code, t: now() };
+    },
+    true,
+  );
+
+  // ---- Canvas draw tracing and colour matching --------------------------
+
+  function colorDistance(a, b) {
+    const dr = a[0] - b[0];
+    const dg = a[1] - b[1];
+    const db = a[2] - b[2];
+    return Math.sqrt(dr * dr + dg * dg + db * db);
+  }
+
+  function isBrowserCanvas(canvas) {
+    if (!canvas || typeof canvas.getAttribute !== "function") return false;
+    if (canvas.classList && canvas.classList.contains("browser-canvas")) return true;
+    return canvas.getAttribute("aria-label") === "Удалённый экран браузера";
+  }
+
+  function sampleCenter(context) {
+    const canvas = context && context.canvas;
+    if (!canvas || canvas.width < 2 || canvas.height < 2) return null;
+    try {
+      const data = context.getImageData(
+        Math.floor(canvas.width / 2),
+        Math.floor(canvas.height / 2),
+        1,
+        1,
+      ).data;
+      return [data[0], data[1], data[2]];
+    } catch (error) {
+      pushError("sampleCenter: " + (error && error.message ? error.message : String(error)));
+      return null;
+    }
+  }
+
+  function onCanvasDraw(context) {
+    const t = now();
+    const canvas = context.canvas;
+    state.counters.draws += 1;
+    state.recording.draws.push({
+      t,
+      width: canvas.width,
+      height: canvas.height,
+    });
+
+    if (state.awaitColor && !state.awaitColor.seen) {
+      const rgb = sampleCenter(context);
+      if (rgb) {
+        const distance = colorDistance(rgb, state.awaitColor.rgb);
+        state.awaitColor.measured = rgb;
+        state.awaitColor.distance = distance;
+        if (distance <= state.awaitColor.tolerance) {
+          state.awaitColor.seen = true;
+          state.awaitColor.seenAt = t;
+          state.initialSeen = true;
+          state.awaitColor = null;
+        }
+      }
+      return;
+    }
+
+    if (state.activeProbe !== null) {
+      const probe = state.probes[state.activeProbe];
+      if (
+        probe &&
+        !probe.done &&
+        !probe.failed &&
+        probe.sendAt !== null &&
+        probe.drawAt === null
+      ) {
+        const rgb = sampleCenter(context);
+        if (rgb) {
+          const distance = colorDistance(rgb, probe.targetRgb);
+          probe.centerRgb = rgb;
+          probe.colorDistance = distance;
+          if (distance <= PALETTE_TOLERANCE) {
+            probe.drawAt = t;
+            probe.done = true;
+            state.activeProbe = null;
+          }
+        }
+      }
+    }
+  }
+
+  const originalDrawImage = CanvasRenderingContext2D.prototype.drawImage;
+  CanvasRenderingContext2D.prototype.drawImage = function patchedDrawImage(...args) {
+    const result = originalDrawImage.apply(this, args);
+    try {
+      if (this && isBrowserCanvas(this.canvas)) onCanvasDraw(this);
+    } catch (error) {
+      pushError("draw hook: " + (error && error.message ? error.message : String(error)));
+    }
+    return result;
+  };
+
+  // ---- Probe API ---------------------------------------------------------
+
+  function cloneProbe(probe) {
+    return {
+      id: probe.id,
+      key: probe.key,
+      kind: probe.kind,
+      sequence: probe.sequence,
+      targetRgb: probe.targetRgb.slice(),
+      armedAt: probe.armedAt,
+      domKeydownAt: probe.domKeydownAt,
+      localHandlingMs: probe.localHandlingMs,
+      sendAt: probe.sendAt,
+      drawAt: probe.drawAt,
+      done: probe.done,
+      failed: probe.failed,
+      centerRgb: probe.centerRgb ? probe.centerRgb.slice() : null,
+      colorDistance: probe.colorDistance,
+    };
+  }
+
+  function armProbe(key, targetRgb, kind = "probe", sequence = 0) {
+    if (state.activeProbe !== null) {
+      const previous = state.probes[state.activeProbe];
+      if (previous && !previous.done && !previous.failed) previous.failed = "superseded";
+    }
+    const probe = {
+      id: state.probes.length,
+      key: String(key),
+      kind: String(kind || "probe"),
+      sequence: Number(sequence) || 0,
+      targetRgb: Array.isArray(targetRgb) ? targetRgb.slice(0, 3) : [0, 0, 0],
+      armedAt: now(),
+      domKeydownAt: null,
+      localHandlingMs: null,
+      sendAt: null,
+      drawAt: null,
+      done: false,
+      failed: null,
+      centerRgb: null,
+      colorDistance: null,
+    };
+    state.probes.push(probe);
+    state.activeProbe = probe.id;
+    return probe.id;
+  }
+
+  function failProbe(id, reason) {
+    const probe = state.probes[id];
+    if (probe && !probe.done) {
+      probe.failed = reason ? String(reason) : "failed";
+      if (state.activeProbe === id) state.activeProbe = null;
+    }
+    return probe ? cloneProbe(probe) : null;
+  }
+
+  function getProbe(id) {
+    const probe = state.probes[id];
+    return probe ? cloneProbe(probe) : null;
+  }
+
+  async function runPings(count, gapMs = 250, timeoutMs = 5000) {
+    const socket = openSocket();
+    const results = [];
+    if (!socket) return { error: "no_open_socket", results };
+    const total = Math.max(1, Math.min(200, Number(count) || 1));
+    const gap = Math.max(0, Number(gapMs) || 0);
+    state.pendingPings.clear();
+    for (let index = 0; index < total; index += 1) {
+      const nonce = state.nextNonce++;
+      const entry = { nonce, sentAt: null, pongAt: null, error: null };
+      state.pendingPings.set(nonce, entry);
+      try {
+        const t0 = now();
+        socket.send(JSON.stringify({ type: "ping", nonce }));
+        if (entry.sentAt === null) entry.sentAt = t0;
+      } catch (error) {
+        state.pendingPings.delete(nonce);
+        entry.error = error && error.message ? error.message : String(error);
+      }
+      results.push(entry);
+      await sleep(gap);
+    }
+    const deadline = now() + Math.max(500, Number(timeoutMs) || 5000);
+    while (now() < deadline && results.some((entry) => !entry.error && entry.pongAt === null)) {
+      await sleep(20);
+    }
+    for (const entry of results) {
+      entry.rttMs = entry.sentAt !== null && entry.pongAt !== null ? entry.pongAt - entry.sentAt : null;
+      if (entry.pongAt === null) state.pendingPings.delete(entry.nonce);
+    }
+    return {
+      results: results.map((entry) => ({
+        nonce: entry.nonce,
+        sentAt: entry.sentAt,
+        pongAt: entry.pongAt,
+        rttMs: entry.rttMs,
+        error: entry.error,
+      })),
+    };
+  }
+
+  function getRecording() {
+    return {
+      initialSeen: state.initialSeen,
+      awaitColor: state.awaitColor
+        ? {
+            seen: state.awaitColor.seen,
+            measured: state.awaitColor.measured,
+            distance: state.awaitColor.distance,
+          }
+        : null,
+      frames: state.recording.frames,
+      draws: state.recording.draws,
+      sends: state.recording.sends,
+      bufferedSamples: state.recording.bufferedSamples,
+      probes: state.probes.map(cloneProbe),
+      counters: { ...state.counters },
+      errors: state.errors.slice(),
+      activeProbe: state.activeProbe,
+      lastTabs: state.lastTabs,
+    };
+  }
+
+  function snapshot() {
+    return {
+      initialSeen: state.initialSeen,
+      frames: state.counters.frames,
+      draws: state.counters.draws,
+      keyDownSends: state.counters.keyDownSends,
+      activeProbe: state.activeProbe,
+      probeCount: state.probes.length,
+      openSockets: state.socketList.filter((socket) => socket && socket.readyState === 1).length,
+      awaitColor: state.awaitColor
+        ? {
+            seen: state.awaitColor.seen,
+            measured: state.awaitColor.measured,
+            distance: state.awaitColor.distance,
+          }
+        : null,
+      lastTabs: state.lastTabs,
+      errors: state.errors.slice(),
+    };
+  }
+
+  armInitial();
+
+  window.__rbLatency = {
+    version: 1,
+    resetScenario,
+    armProbe,
+    failProbe,
+    getProbe,
+    getRecording,
+    runPings,
+    snapshot,
+  };
+})();
