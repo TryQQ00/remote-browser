@@ -6,6 +6,15 @@ import { ApiError, apiRequest } from "./api";
 
 export type ConnectionStatus = "connecting" | "reconnecting" | "connected" | "error";
 
+export interface TransportStats {
+  transport: "websocket";
+  framesReceived: number;
+  bytesReceived: number;
+  lastFrameAt: number | null;
+  rttMs: number | null;
+  ready: boolean;
+}
+
 export interface ConnectionCallbacks {
   onEvent: (event: ServerEvent) => void;
   onFrame: (data: ArrayBuffer) => void;
@@ -44,6 +53,12 @@ export class BrowserConnection {
   private reconnectTimer: number | null = null;
   private connectTimer: number | null = null;
   private pendingCopies = new Map<string, PendingCopy>();
+  private framesReceived = 0;
+  private frameBytesReceived = 0;
+  private lastFrameAt: number | null = null;
+  private pingTimes = new Map<number, number>();
+  private lastRttMs: number | null = null;
+  private pingNonce = 0;
   private readonly onVisibilityChange = (): void => {
     this.send({ type: "visibility", hidden: document.hidden });
   };
@@ -57,6 +72,26 @@ export class BrowserConnection {
     return this.ready;
   }
 
+  getTransportStats(): TransportStats {
+    return {
+      transport: "websocket",
+      framesReceived: this.framesReceived,
+      bytesReceived: this.frameBytesReceived,
+      lastFrameAt: this.lastFrameAt,
+      rttMs: this.lastRttMs,
+      ready: this.ready,
+    };
+  }
+
+  ping(): void {
+    if (!this.ready) return;
+    this.pingNonce += 1;
+    const nonce = this.pingNonce;
+    if (this.send({ type: "ping", nonce })) {
+      this.pingTimes.set(nonce, performance.now());
+    }
+  }
+
   start(): void {
     if (this.running) return;
     this.running = true;
@@ -68,6 +103,7 @@ export class BrowserConnection {
   stop(): void {
     this.running = false;
     this.ready = false;
+    this.pingTimes.clear();
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.clearTimers();
     const ws = this.ws;
@@ -88,6 +124,7 @@ export class BrowserConnection {
       this.attempt = 0;
     }
     this.ready = false;
+    this.pingTimes.clear();
     this.clearTimers();
     const ws = this.ws;
     this.ws = null;
@@ -240,10 +277,20 @@ export class BrowserConnection {
           }
           return;
         }
+        if (message.type === "pong") {
+          const sentAt = this.pingTimes.get(message.nonce);
+          if (sentAt !== undefined) {
+            this.lastRttMs = performance.now() - sentAt;
+            this.pingTimes.delete(message.nonce);
+          }
+        }
         this.callbacks.onEvent(message);
         return;
       }
       if (event.data instanceof ArrayBuffer) {
+        this.framesReceived += 1;
+        this.frameBytesReceived += event.data.byteLength;
+        this.lastFrameAt = performance.now();
         this.callbacks.onFrame(event.data);
       }
     };
@@ -254,6 +301,7 @@ export class BrowserConnection {
       if (this.ws !== ws) return;
       this.ws = null;
       this.ready = false;
+      this.pingTimes.clear();
       if (this.connectTimer !== null) {
         window.clearTimeout(this.connectTimer);
         this.connectTimer = null;
