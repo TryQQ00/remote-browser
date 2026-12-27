@@ -368,8 +368,8 @@ npm test
 ```
 
 Результат: `build` и `typecheck` прошли для всех пяти workspace-пакетов.
-`npm test` (теперь включает протокол и web) — **125 тестов**:
-protocol 34, server 43, browser-agent 31, web 9, telegram-bot 8; 0 падений.
+`npm test` (теперь включает протокол и web) — **126 тестов**:
+protocol 34, server 43, browser-agent 32, web 9, telegram-bot 8; 0 падений.
 В том числе добавлены тесты:
 
 - `focusState` (структурные метаданные, `sensitive`, очистка неизвестных/чувствительных
@@ -398,8 +398,18 @@ Baseline `d7f2f88` (balanced, 50 проб на сценарий): анимиро
 (100% периодов throttled) и давал ~10,0 FPS при 7,21 Мбит/с. Подробно:
 [latency-measurement.md](latency-measurement.md).
 
-Production-нагрузка (отдельный стресс-тест 27.12, 4 активных + 1 рабочий слот):
-при 4 активных браузерах host load average ~7,97 на 4 vCPU; при 5 — ~12,62.
+Повторный baseline (тот же `d7f2f88`, `baseline2-d7f2f88.json`) дал animated
+**178,25 / 270,32 мс** при control RTT p95 59,3 мс — разброс локального стенда
+существенен. Финальный прогон после изменений (`5c37233`,
+`after5-clean-5c37233.json`): animated **199,15 / 277,73 / 308,31 мс**, static
+**29,65 / 33,88 / 37,36 мс**, FPS 9,93, битрейт 7,19 Мбит/с, browser CPU
+74,95% при 100% throttled. Уверенного снижения animated p50 не получено;
+доминирующий фактор — CPU-квота `0.75`, а не декодер/WS (arrival→draw 4–9 мс).
+Статичный p50 не изменился; trailing-отправка устраняет потерю последнего кадра.
+
+Production-нагрузка (отдельный стресс-тест 27.12, 4 синтетических активных
+браузера + простаивающий slot-1): при 4 активных host load average ~7,97 на 4 vCPU;
+при 5 активных — ~12,62.
 Поэтому 5 одновременных анимированных/интенсивно прокручиваемых сессий на текущем
 VPS не укладываются в CPU; это ограничение хоста/квоты, а не UI-декодера.
 
@@ -411,3 +421,22 @@ VPS не укладываются в CPU; это ограничение хост
 не развёрнуты, окно Chrome с UI не совпадает с viewport/вводом, sidecar добавляет
 ~0,3–0,4 ядра на слот. Итог: транспорт не включён в production; полный отчёт:
 [webrtc-poc-notes.md](webrtc-poc-notes.md), артефакты: `webrtc-poc/`.
+
+### 9.5 Production canary 27.12.2026 (после развёртывания)
+
+Ветка `feature/telegram-magic-links`, production HEAD `5c37233`, app-образ
+собран из `9a5ed6b` (server/web не менялись в `5c37233`), browser-agent —
+`5c37233`. Развёртывание: backup БД/конфига/профиля slot-1, app, затем
+browser-1 как canary, затем browser-2…5. Проверка canary выполнена через
+одноразовую admin Magic Link в headless Chromium:
+
+- `/workspace` открылся, canvas 1280×800, overlay скрыт, `conn-pill connected`;
+- панель «Диагностика потока» показала WebSocket (JPEG), RTT, FPS, битрейт,
+  разрешение и возраст кадра;
+- `/api/admin/connections` вернул `frameStats` (received=sent, coalesced=0,
+  buffered=0); `/api/admin/audit` содержал `workspace_connected`,
+  `workspace_disconnected` и `logout`; `pageErrors=0`; logout вернул 204;
+- все 5 browser-контейнеров и app/bot/egress healthy; backup-файлы имеют режим 600.
+
+Ограничение: в production не проверялись реальные iOS/Android-устройства и
+повторный 5-слотовый стресс-тест после изменений; проверка была на одном слоте.

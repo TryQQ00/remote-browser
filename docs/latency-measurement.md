@@ -678,3 +678,26 @@ this task are the new files listed in §2 plus `docs/latency-measurement.md`.
 The E2E stack was taken down and verified empty (`remote-browser-e2e` has no
 containers/volumes; port 3100 idle) after the runs; the WebRTC PoC containers
 were left to their owner.
+
+## 8. After-change runs (lead, 27.12.2026)
+
+The baseline harness was reused after the mobile/stream changes. The final
+measured code commit is `5c37233`; app/web/server code did not change after
+`9a5ed6b`. Results:
+
+| Run | Code | Animated p50 / p95 / p99 | Static p50 / p95 / p99 | Notes |
+|---|---|---|---|---|
+| `baseline-d7f2f88.json` | d7f2f88 | 164,50 / 266,54 / 278,51 | 29,15 / 36,20 / 42,64 | clean run 1; control RTT p95 6,78 ms |
+| `baseline2-d7f2f88.json` | d7f2f88 | 178,25 / 270,32 / 305,00 | 29,80 / 34,53 / 37,89 | repeat; control RTT p95 59,30 ms, noisy |
+| `after5-clean-5c37233.json` | 5c37233 | 199,15 / 277,73 / 308,31 | 29,65 / 33,88 / 37,36 | clean tree; FPS 9,93; browser 74,95% CPU, 100% throttled; control RTT p95 28,30 ms |
+
+All after runs delivered ~10 FPS at 7.2 Mbit/s with 0 coalesced/dropped frames
+on loopback; server `frameStats` became available. The animated p50 did not
+improve; the dominant constraint is the 0.75-CPU browser quota. The static
+final-frame fix is covered by quiet-window unit tests and the successful static
+scenario; static p50 stayed ~29–30 ms. Intermediate runs (after1/2/3/4 and
+pre-decode iterations) were used during development and are not committed;
+their lesson was that flushing skipped frames at the 70 ms boundary raised FPS
+to ~12 and worsened animated latency, so the final design keeps the baseline
+sustained rate and only sends a trailing frame after a quiet window. Use
+`--no-build` on a rerun to reuse the built `:e2e` images.
