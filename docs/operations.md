@@ -205,6 +205,34 @@ curl -fsS http://127.0.0.1:3000/healthz
 Перед обновлением зафиксируйте текущий тег/коммит. Автоматического отката схемы БД
 нет: см. раздел «Откат» в [deployment.md](deployment.md).
 
+### 5.1 Безопасный canary для изменений браузерного агента
+
+Изменения app и browser-agent лучше выпускать раздельно. Новый app обратно совместим
+со старым агентом (он лишь перестаёт получать новые события), поэтому сначала
+обновляется app, затем один слот:
+
+```bash
+cd /opt/remote-browser
+sudo bash scripts/backup.sh
+# сохранить текущий тег/ID образов и профиль slot-1
+export IMAGE_TAG=canary-$(git rev-parse --short HEAD)
+sudo docker compose build app browser-1
+sudo docker compose up -d --no-deps app
+curl -fsS http://127.0.0.1:3000/healthz
+sudo docker compose up -d --no-deps browser-1
+```
+
+Проверьте на slot-1: healthcheck браузера, запуск Chrome, подключение в
+админ-панели, `GET /api/admin/connections` (появился `frameStats`), аудит
+`workspace_connected`, ввод и мобильную клавиатуру, а также отсутствие ошибок в
+`docker compose logs --tail=200 app browser-1`. Только после этого обновляйте
+остальные слоты (`browser-2…5`). Профили не очищаются: пересоздание контейнера
+сохраняет volume.
+
+Rollback: верните прежний `IMAGE_TAG` (или прежние image ID), пересоздайте app и
+браузерные сервисы; данные SQLite не менялись в этом релизе. Не используйте
+`docker compose down -v` и не удаляйте профили.
+
 ## 6. Изменение числа слотов
 
 ```bash
@@ -248,6 +276,12 @@ sudo systemctl status remote-browser-certbot-renew.timer
 - `bot`: лимит 256 MB и 0.25 CPU; локально в простое — около 34 MB и 0.1% CPU;
 - диск: профили Chromium, скачанные/загруженные файлы, бэкапы, образы;
 - количество ошибок/подключений в `/admin/status`.
+
+Для разбора жалоб на «тормоза» администратор может открыть в рабочем пространстве
+меню → «Диагностика потока»: транспорт, RTT, FPS, битрейт, разрешение и возраст
+последнего кадра. В `/api/admin/connections` и таблице подключений доступны
+`frameStats` app-моста (sent/coalesced/dropped/buffer). Помните, что серверные
+счётчики не заменяют клиентские: `frameStats` показывает только путь app→client.
 
 Порог для вмешательства: устойчивый рост памяти контейнера к лимиту, регулярные
 OOM-kill (`docker inspect`), рост load average на VPS, заполнение диска >80%,
