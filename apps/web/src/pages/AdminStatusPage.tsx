@@ -341,6 +341,7 @@ export function AdminStatusPage() {
                         <th>Подключён</th>
                         <th>Последняя активность</th>
                         <th>IP</th>
+                        <th>Поток</th>
                         <th aria-label="Действия" />
                       </tr>
                     </thead>
@@ -357,6 +358,18 @@ export function AdminStatusPage() {
                             {formatRelative(connection.lastActivityAt)}
                           </td>
                           <td className="mono">{connection.remoteAddress}</td>
+                          <td
+                            className="mono"
+                            title={
+                              connection.frameStats
+                                ? `принято ${connection.frameStats.received}, отправлено ${connection.frameStats.sent}, заменено ${connection.frameStats.coalesced}, отброшено ${connection.frameStats.dropped}, буфер ${formatBytes(connection.frameStats.bufferedBytes)}`
+                                : undefined
+                            }
+                          >
+                            {connection.frameStats
+                              ? `${formatNumber(connection.frameStats.sent)} / ${formatNumber(connection.frameStats.coalesced)} / ${formatBytes(connection.frameStats.bufferedBytes)}`
+                              : "—"}
+                          </td>
                           <td>
                             <button
                               type="button"

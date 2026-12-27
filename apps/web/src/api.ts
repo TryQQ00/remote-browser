@@ -148,6 +148,17 @@ export interface AdminConnection {
   lastActivityAt: number;
   remoteAddress: string;
   agentReady: boolean;
+  frameStats: {
+    received: number;
+    sent: number;
+    coalesced: number;
+    dropped: number;
+    bytesReceived: number;
+    bytesSent: number;
+    lastFrameBytes: number;
+    lastSentAt: number | null;
+    bufferedBytes: number;
+  } | null;
 }
 
 export interface AdminErrorRecord {

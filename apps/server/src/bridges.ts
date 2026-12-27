@@ -41,6 +41,7 @@ interface Bridge {
   framePump: LatestFramePump | null;
   pendingMove: AgentCommand | null;
   moveTimer: NodeJS.Timeout | null;
+  auditClosed: boolean;
 }
 
 export interface ConnectionInfo {
@@ -118,6 +119,7 @@ export class ConnectionManager {
       framePump: null,
       pendingMove: null,
       moveTimer: null,
+      auditClosed: false,
     };
     bridge.framePump = new LatestFramePump({
       isOpen: () => isOpen(bridge.clientSocket),
@@ -128,6 +130,15 @@ export class ConnectionManager {
       },
     });
     this.bridges.set(bridge.userId, bridge);
+    this.store.audit({
+      actorUserId: auth.user.id,
+      actorUsername: auth.user.username,
+      action: "workspace_connected",
+      targetUserId: auth.user.id,
+      targetUsername: auth.user.username,
+      ip: remoteAddress,
+      details: { slotId: bridge.slot.id, bridgeId: bridge.id },
+    });
     this.persistActivity(bridge, true);
     this.attachClient(bridge);
     this.connectAgent(bridge, ensured.wipeProfile);
@@ -202,6 +213,7 @@ export class ConnectionManager {
       this.logger.warn({ code, slot: bridge.slot.id }, "browser agent connection closed");
       bridge.closed = true;
       this.bridges.delete(bridge.userId);
+      this.auditBridgeEnd(bridge, "agent_disconnected", code);
       this.clearBridgeStream(bridge);
       if (isOpen(bridge.clientSocket) && !bridge.errorQueued) {
         bridge.errorQueued = true;
@@ -371,6 +383,24 @@ export class ConnectionManager {
     bridge.framePump = null;
   }
 
+  private auditBridgeEnd(bridge: Bridge, reason: string, code: number | null): void {
+    if (bridge.auditClosed) return;
+    bridge.auditClosed = true;
+    try {
+      this.store.audit({
+        actorUserId: bridge.userId,
+        actorUsername: bridge.username,
+        action: "workspace_disconnected",
+        targetUserId: bridge.userId,
+        targetUsername: bridge.username,
+        ip: bridge.remoteAddress,
+        details: { slotId: bridge.slot.id, bridgeId: bridge.id, reason, code },
+      });
+    } catch {
+      // Audit failure must not prevent cleanup of sockets and timers.
+    }
+  }
+
   private sendClientJson(bridge: Bridge, event: object): void {
     if (!isOpen(bridge.clientSocket)) return;
     const encoded = JSON.stringify(event);
@@ -457,6 +487,7 @@ export class ConnectionManager {
   private closeBridge(bridge: Bridge, clientCode: number, reason: string, remove: boolean): void {
     if (bridge.closed) return;
     bridge.closed = true;
+    this.auditBridgeEnd(bridge, reason, clientCode);
     if (remove && this.bridges.get(bridge.userId) === bridge) {
       this.bridges.delete(bridge.userId);
     }
@@ -482,6 +513,7 @@ export class ConnectionManager {
     }
     if (bridge.closed) return;
     bridge.closed = true;
+    this.auditBridgeEnd(bridge, "client_closed", null);
     bridge.pending = [];
     this.clearBridgeStream(bridge);
     try {
