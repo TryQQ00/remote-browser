@@ -10,13 +10,16 @@ import {
   type ReactNode,
 } from "react";
 import { useNavigate } from "react-router-dom";
-import type {
-  ClientMessage,
-  FileInfo,
-  Modifiers,
-  ServerEvent,
-  StreamQuality,
-  TabInfo,
+import {
+  InputProxyBuffer,
+  MAX_PROXY_BUFFER_GRAPHEMES,
+  type ClientMessage,
+  type FileInfo,
+  type FocusStateEvent,
+  type Modifiers,
+  type ServerEvent,
+  type StreamQuality,
+  type TabInfo,
 } from "@rb/protocol";
 import { useAuth } from "../AuthContext";
 import { ApiError, apiRequest, type FilesResponse } from "../api";
@@ -25,8 +28,19 @@ import { AppHeader } from "../components/AppHeader";
 import { FileChooserModal } from "../components/FileChooserModal";
 import { FilesDrawer } from "../components/FilesDrawer";
 import { Icon } from "../components/Icon";
+import { StreamDiagnostics, type StreamDiagnosticsData } from "../components/StreamDiagnostics";
 import { TextDrawer } from "../components/TextDrawer";
 import { Toast, type ToastAction, type ToastMessage, type ToastTone } from "../components/Toast";
+import { KeyboardIcon } from "../input/KeyboardIcon";
+import {
+  AUTO_DISMISS_MS,
+  focusKeyboardProxy,
+  isTapWithinSlop,
+  isTouchCapable,
+  proxyFieldAttributes,
+  syncVisualViewportPin,
+  TAP_SLOP_PX,
+} from "../input/mobileKeyboard";
 import {
   copyTextToClipboard,
   isCoarsePointer,
@@ -63,6 +77,26 @@ interface PointerState {
   button: "left" | "middle" | "right";
   clickCount: number;
 }
+
+interface TapCandidate {
+  x: number;
+  y: number;
+  pointerId: number;
+  moved: boolean;
+}
+
+const MODIFIER_KEYS = new Set([
+  "Shift",
+  "Control",
+  "Alt",
+  "Meta",
+  "AltGraph",
+  "CapsLock",
+  "NumLock",
+  "ScrollLock",
+  "OS",
+]);
+const NO_MODIFIERS: Modifiers = { alt: false, ctrl: false, meta: false, shift: false };
 
 function displayUrl(url: string): string {
   return !url || url === "about:blank" ? "" : url;
@@ -102,6 +136,8 @@ export function WorkspacePage({
   const auth = useAuth();
   const navigate = useNavigate();
   const coarsePointer = isCoarsePointer();
+  const touchCapable = isTouchCapable();
+  const isAdmin = auth.user?.role === "admin";
   const fullscreenSupported =
     typeof document !== "undefined" && typeof document.documentElement.requestFullscreen === "function";
 
@@ -126,8 +162,22 @@ export function WorkspacePage({
   const [copyBusy, setCopyBusy] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [focusState, setFocusState] = useState<FocusStateEvent | null>(null);
+  const [localKeyboardActive, setLocalKeyboardActive] = useState(false);
+  const [diagnosticsVisible, setDiagnosticsVisible] = useState(false);
+  const [diagnosticsData, setDiagnosticsData] = useState<StreamDiagnosticsData>({
+    transport: "WebSocket (JPEG)",
+    connection: "connecting",
+    rttMs: null,
+    fps: 0,
+    bitrateKbps: 0,
+    resolution: "—",
+    lastFrameAgeMs: null,
+    framesReceived: 0,
+  });
 
   const connectionRef = useRef<BrowserConnection | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const keyCaptureRef = useRef<HTMLTextAreaElement | null>(null);
@@ -153,10 +203,28 @@ export function WorkspacePage({
   const pointerStateRef = useRef<PointerState | null>(null);
   const lastClickRef = useRef<{ time: number; x: number; y: number; count: number } | null>(null);
   const wheelHandlerRef = useRef<(event: WheelEvent) => void>(() => undefined);
+  const inputBufferRef = useRef(new InputProxyBuffer(MAX_PROXY_BUFFER_GRAPHEMES));
+  const touchModeRef = useRef(coarsePointer);
+  const tapRef = useRef<TapCandidate | null>(null);
+  const autoDismissTimerRef = useRef<number | null>(null);
+  const lastFocusIdRef = useRef<string | null>(null);
+  const lastFocusTabIdRef = useRef<string | null>(null);
+  const remoteFocusRef = useRef<FocusStateEvent | null>(null);
+  const localKeyboardActiveRef = useRef(false);
+  const suppressedInputRef = useRef(false);
+  const suppressInputTimerRef = useRef<number | null>(null);
+  const beforeInputHandlerRef = useRef<(event: InputEvent) => void>(() => undefined);
+  const diagnosticsPreviousRef = useRef<{ at: number; frames: number; bytes: number } | null>(null);
 
   qualityRef.current = quality;
   activeTabIdRef.current = activeTabId;
   chooserRef.current = chooser;
+  const remoteFocus =
+    focusState && focusState.tabId === activeTabId ? focusState : null;
+  const remoteEditable = Boolean(remoteFocus?.editable);
+  const proxyAttributes = proxyFieldAttributes(remoteFocus);
+  remoteFocusRef.current = remoteFocus;
+  localKeyboardActiveRef.current = localKeyboardActive;
 
   const showToast = useCallback(
     (message: string, tone: ToastTone = "neutral", actions?: ToastAction[], durationMs?: number): void => {
@@ -178,6 +246,25 @@ export function WorkspacePage({
       const sent = connection.send(message);
       if (!sent) showToast("Не удалось отправить команду браузеру", "error");
       return sent;
+    },
+    [showToast],
+  );
+
+  const sendCommands = useCallback(
+    (messages: ClientMessage[]): boolean => {
+      if (messages.length === 0) return true;
+      const connection = connectionRef.current;
+      if (!connection?.isReady) {
+        showToast("Нет соединения с браузером", "error");
+        return false;
+      }
+      for (const message of messages) {
+        if (!connection.send(message)) {
+          showToast("Не удалось отправить команду браузеру", "error");
+          return false;
+        }
+      }
+      return true;
     },
     [showToast],
   );
@@ -292,6 +379,8 @@ export function WorkspacePage({
     }
     const value = await connection.requestCopy(action);
     if (value === null) return;
+    // Cutting removes remote text and moves the remote caret.
+    if (action === "cut") resetInputProxy();
     setText(value);
     await copyToLocalClipboard(value, action === "copy" ? "Скопировано" : "Вырезано");
   };
@@ -307,12 +396,150 @@ export function WorkspacePage({
       return;
     }
     if (!value) return;
-    send({ type: "clipboard.paste", text: value, mode: plainText ? "insert" : "native" });
+    if (send({ type: "clipboard.paste", text: value, mode: plainText ? "insert" : "native" })) {
+      // The remote insertion moved the remote caret outside the proxy window.
+      resetInputProxy();
+    }
   };
 
-  const focusKeyboard = (): void => {
-    if (coarsePointer) return;
-    keyCaptureRef.current?.focus({ preventScroll: true });
+  const clearAutoDismiss = useCallback((): void => {
+    if (autoDismissTimerRef.current !== null) {
+      window.clearTimeout(autoDismissTimerRef.current);
+      autoDismissTimerRef.current = null;
+    }
+  }, []);
+
+  /**
+   * Makes the hidden local field match the proxy buffer again. The buffer may
+   * drop its oldest graphemes once the typing window reaches
+   * MAX_PROXY_BUFFER_GRAPHEMES; the local field must shrink with it so the next
+   * input event diffs from the same baseline.
+   */
+  const syncProxyField = useCallback((): void => {
+    const field = keyCaptureRef.current;
+    if (!field) return;
+    const target = inputBufferRef.current.currentValue;
+    if (field.value === target) return;
+    field.value = target;
+    try {
+      field.setSelectionRange(target.length, target.length);
+    } catch {
+      // Selection support is best-effort; the proxy is a textarea.
+    }
+  }, []);
+
+  const resetInputProxy = useCallback((): void => {
+    // Never truncate the local field in the middle of an IME composition.
+    if (composingRef.current) return;
+    inputBufferRef.current.reset();
+    const field = keyCaptureRef.current;
+    if (field && field.value !== "") field.value = "";
+  }, []);
+
+  const armAutoDismissIfNeeded = useCallback((): void => {
+    clearAutoDismiss();
+    if (!touchModeRef.current || !localKeyboardActiveRef.current || composingRef.current) return;
+    const focus = remoteFocusRef.current;
+    if (!focus || focus.editable) return;
+    autoDismissTimerRef.current = window.setTimeout(() => {
+      autoDismissTimerRef.current = null;
+      if (!touchModeRef.current || composingRef.current) return;
+      const field = keyCaptureRef.current;
+      const latest = remoteFocusRef.current;
+      if (!field || document.activeElement !== field) return;
+      if (!latest || latest.editable) return;
+      // The remote focus left an editable element: let the native keyboard go.
+      field.blur();
+    }, AUTO_DISMISS_MS);
+  }, [clearAutoDismiss]);
+
+  const cancelSuppressedInput = useCallback((): void => {
+    suppressedInputRef.current = false;
+    if (suppressInputTimerRef.current !== null) {
+      window.clearTimeout(suppressInputTimerRef.current);
+      suppressInputTimerRef.current = null;
+    }
+  }, []);
+
+  const suppressNextInput = useCallback((): void => {
+    suppressedInputRef.current = true;
+    if (suppressInputTimerRef.current !== null) {
+      window.clearTimeout(suppressInputTimerRef.current);
+    }
+    suppressInputTimerRef.current = window.setTimeout(() => {
+      suppressInputTimerRef.current = null;
+      suppressedInputRef.current = false;
+    }, 200);
+  }, []);
+
+  /**
+   * Opens the native keyboard by focusing the real local proxy field. This
+   * must run synchronously inside a user gesture: the keyboard button's click
+   * or the tap's pointerup handler. `touch` switches keyboard input to the
+   * diffing proxy path used on touch and hybrid devices.
+   *
+   * `reopen` handles Android's back gesture, which can hide the IME while the
+   * textarea keeps DOM focus: a bare focus() would not raise the keyboard
+   * again, so the button briefly blurs the field first.
+   */
+  const openProxyKeyboard = useCallback(
+    (touch: boolean, reopen = false): boolean => {
+      if (touch) touchModeRef.current = true;
+      clearAutoDismiss();
+      cancelSuppressedInput();
+      const field = keyCaptureRef.current;
+      if (reopen && field && document.activeElement === field) field.blur();
+      const focused = focusKeyboardProxy(field);
+      if (focused) setLocalKeyboardActive(true);
+      return focused;
+    },
+    [cancelSuppressedInput, clearAutoDismiss],
+  );
+
+  const focusKeyboard = useCallback((): boolean => {
+    // Preserve the original behavior for toolbar navigation and mouse clicks
+    // on coarse-pointer devices: those gestures must not raise the keyboard.
+    if (coarsePointer) return false;
+    return openProxyKeyboard(false);
+  }, [coarsePointer, openProxyKeyboard]);
+
+  const focusRemoteInputOnTap = (): void => {
+    if (!remoteFocusRef.current?.editable) return;
+    openProxyKeyboard(true);
+  };
+
+  const handleKeyboardButtonClick = (): void => {
+    if (!openProxyKeyboard(true, true)) {
+      showToast("Не удалось открыть клавиатуру", "error");
+    }
+  };
+
+  const sendKeyPair = (
+    key: string,
+    code: string,
+    keyCode: number,
+    modifiers: Modifiers = NO_MODIFIERS,
+    text?: string,
+  ): boolean => {
+    return sendCommands([
+      {
+        type: "key",
+        action: "down",
+        key,
+        code,
+        keyCode,
+        ...(text === undefined ? {} : { text }),
+        modifiers: { ...modifiers },
+      },
+      {
+        type: "key",
+        action: "up",
+        key,
+        code,
+        keyCode,
+        modifiers: { ...modifiers },
+      },
+    ]);
   };
 
   const suppressKeyUp = (code: string): void => {
@@ -337,6 +564,18 @@ export function WorkspacePage({
     pressedKeysRef.current.clear();
   };
 
+  const handleFieldFocus = (): void => {
+    clearAutoDismiss();
+    setLocalKeyboardActive(true);
+  };
+
+  const handleFieldBlur = (): void => {
+    clearAutoDismiss();
+    setLocalKeyboardActive(false);
+    cancelSuppressedInput();
+    releasePressedKeys();
+  };
+
   // ---- WebSocket lifecycle and rendering --------------------------------
 
   useEffect(() => {
@@ -354,6 +593,7 @@ export function WorkspacePage({
           if (status !== "connected") {
             setChooser(null);
             setCopyBusy(false);
+            setFocusState(null);
           }
         },
         onAuthExpired: () => {
@@ -432,12 +672,92 @@ export function WorkspacePage({
     return () => canvas.removeEventListener("wheel", listener);
   }, []);
 
+  useEffect(() => {
+    const field = keyCaptureRef.current;
+    if (!field) return;
+    const listener = (event: InputEvent): void => beforeInputHandlerRef.current(event);
+    field.addEventListener("beforeinput", listener);
+    return () => field.removeEventListener("beforeinput", listener);
+  }, []);
+
+  useEffect(() => {
+    if (!touchCapable) return;
+    return syncVisualViewportPin(shellRef.current);
+  }, [touchCapable]);
+
+  useEffect(() => {
+    const focusId = remoteFocus?.focusId ?? "none";
+    const tabId = activeTabId ?? "";
+    if (lastFocusIdRef.current === focusId && lastFocusTabIdRef.current === tabId) return;
+    lastFocusIdRef.current = focusId;
+    lastFocusTabIdRef.current = tabId;
+    resetInputProxy();
+  }, [remoteFocus?.focusId, activeTabId, resetInputProxy]);
+
+  useEffect(() => {
+    armAutoDismissIfNeeded();
+  }, [remoteFocus, localKeyboardActive, armAutoDismissIfNeeded]);
+
+  useEffect(() => {
+    if (!isAdmin || !diagnosticsVisible) {
+      diagnosticsPreviousRef.current = null;
+      return undefined;
+    }
+    const tick = (): void => {
+      const connection = connectionRef.current;
+      if (!connection) return;
+      connection.ping();
+      const stats = connection.getTransportStats();
+      const now = performance.now();
+      const previous = diagnosticsPreviousRef.current;
+      let fps = 0;
+      let bitrateKbps = 0;
+      if (previous && now > previous.at) {
+        const seconds = (now - previous.at) / 1000;
+        fps = (stats.framesReceived - previous.frames) / seconds;
+        bitrateKbps = ((stats.bytesReceived - previous.bytes) / (seconds * 1024)) * 8;
+      }
+      diagnosticsPreviousRef.current = {
+        at: now,
+        frames: stats.framesReceived,
+        bytes: stats.bytesReceived,
+      };
+      const canvas = canvasRef.current;
+      setDiagnosticsData({
+        transport: "WebSocket (JPEG)",
+        connection: STATUS_LABELS[connectionStatus],
+        rttMs: stats.rttMs,
+        fps,
+        bitrateKbps,
+        resolution: canvas && canvas.width > 0 ? `${canvas.width}×${canvas.height}` : "—",
+        lastFrameAgeMs: stats.lastFrameAt === null ? null : now - stats.lastFrameAt,
+        framesReceived: stats.framesReceived,
+      });
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => {
+      window.clearInterval(timer);
+      diagnosticsPreviousRef.current = null;
+    };
+  }, [isAdmin, diagnosticsVisible, connectionStatus]);
+
   useEffect(
     () => () => {
       if (resizeTimerRef.current !== null) {
         window.clearTimeout(resizeTimerRef.current);
         resizeTimerRef.current = null;
       }
+      if (autoDismissTimerRef.current !== null) {
+        window.clearTimeout(autoDismissTimerRef.current);
+        autoDismissTimerRef.current = null;
+      }
+      if (suppressInputTimerRef.current !== null) {
+        window.clearTimeout(suppressInputTimerRef.current);
+        suppressInputTimerRef.current = null;
+      }
+      suppressedInputRef.current = false;
+      tapRef.current = null;
     },
     [],
   );
@@ -482,10 +802,18 @@ export function WorkspacePage({
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>): void => {
     if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
-    event.preventDefault();
-    if (!connectionRef.current?.isReady) return;
+    if (!connectionRef.current?.isReady) {
+      event.preventDefault();
+      return;
+    }
+    const touchMode = touchModeRef.current;
     const ctrlOrMeta = event.ctrlKey || event.metaKey;
     const noAlt = !event.altKey;
+    // On touch devices character input goes through the local field and its
+    // input/beforeinput events instead of synthetic key events. Only shortcut
+    // combinations and special keys are handled here.
+    const touchPlain = touchMode && !ctrlOrMeta && noAlt;
+    if (!touchPlain) event.preventDefault();
 
     if (ctrlOrMeta && noAlt && event.code === "KeyC" && !event.shiftKey) {
       suppressKeyUp(event.code);
@@ -503,6 +831,7 @@ export function WorkspacePage({
       return;
     }
     if ((ctrlOrMeta && noAlt && event.code === "KeyR") || event.key === "F5") {
+      event.preventDefault();
       suppressKeyUp(event.code === "KeyR" ? event.code : "F5");
       if (!event.repeat) send({ type: "history", action: "reload" });
       return;
@@ -535,6 +864,59 @@ export function WorkspacePage({
     }
 
     const modifiers = modifiersOf(event);
+    if (touchPlain) {
+      if (MODIFIER_KEYS.has(event.key)) return;
+      if (event.key === "Backspace" || event.key === "Delete") {
+        const field = event.currentTarget;
+        const backward = event.key === "Backspace";
+        const hasSelection = field.selectionStart !== field.selectionEnd;
+        const hasLocalText =
+          hasSelection ||
+          (backward ? field.selectionStart > 0 : field.selectionStart < field.value.length);
+        // The keyup is handled through beforeinput/input, so never send a
+        // matching remote keyup for this keydown.
+        suppressKeyUp(event.code);
+        if (!hasLocalText) {
+          // Nothing to delete locally, but the remote field may still have
+          // text before/after the remote caret.
+          event.preventDefault();
+          sendKeyPair(
+            backward ? "Backspace" : "Delete",
+            backward ? "Backspace" : "Delete",
+            backward ? 8 : 46,
+            modifiers,
+          );
+          resetInputProxy();
+        }
+        return;
+      }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        suppressKeyUp(event.code);
+        sendKeyPair("Enter", "Enter", 13, modifiers, "\r");
+        return;
+      }
+      if (
+        event.key.length > 1 &&
+        event.key !== "Unidentified" &&
+        event.key !== "Dead" &&
+        event.key !== "Process"
+      ) {
+        event.preventDefault();
+        suppressKeyUp(event.code);
+        sendKeyPair(event.key, event.code, event.keyCode, modifiers);
+        // Caret/home/end/tab keys move the remote caret away from the end of
+        // the local typing window; the next edit starts a fresh diff.
+        if (event.key !== "Enter") resetInputProxy();
+        return;
+      }
+      // Printable character: let the browser insert it into the local proxy
+      // field; the input event forwards the diff. This works for both soft
+      // keyboards and hardware keyboards on touch devices and never relies on
+      // a keyup event that a soft keyboard may not deliver.
+      return;
+    }
+
     let textToInsert: string | undefined;
     if (event.key.length === 1) {
       textToInsert = event.key;
@@ -556,11 +938,17 @@ export function WorkspacePage({
         code: event.code,
         keyCode: event.keyCode,
       });
+      if (textToInsert !== undefined) suppressNextInput();
     }
   };
 
   const handleKeyUp = (event: ReactKeyboardEvent<HTMLTextAreaElement>): void => {
     if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    // In touch/proxy mode every remote key is sent as a complete down+up pair
+    // from keydown or from the proxy diff. Soft keyboards may omit keyup, and
+    // printable characters never had a remote keydown, so never send a stray
+    // keyup here.
+    if (touchModeRef.current) return;
     event.preventDefault();
     if (!connectionRef.current?.isReady) return;
     if (supportedKeyUpsRef.current.has(event.code)) {
@@ -578,12 +966,52 @@ export function WorkspacePage({
     });
   };
 
-  const handleCompositionStart = (): void => {
+  const handleBeforeInput = (event: InputEvent): void => {
+    if (!touchModeRef.current || composingRef.current || event.isComposing) return;
+    const field = keyCaptureRef.current;
+    if (!field || event.target !== field) return;
+    const value = field.value;
+    const start = field.selectionStart ?? value.length;
+    const end = field.selectionEnd ?? start;
+    const decision = inputBufferRef.current.handleBeforeInput(event.inputType, value, start, end);
+    if (decision.preventDefault) event.preventDefault();
+    if (decision.commands.length === 0) return;
+    sendCommands(decision.commands);
+    // Undo/redo can rewrite arbitrary remote text, so the local mirror is no
+    // longer a reliable diff baseline.
+    if (event.inputType === "historyUndo" || event.inputType === "historyRedo") {
+      resetInputProxy();
+    }
+  };
+  beforeInputHandlerRef.current = handleBeforeInput;
+
+  const handleCompositionStart = (event: CompositionEvent<HTMLTextAreaElement>): void => {
     composingRef.current = true;
+    cancelSuppressedInput();
+    if (touchModeRef.current) {
+      const field = event.currentTarget;
+      inputBufferRef.current.beginComposition(field.selectionStart ?? field.value.length);
+    }
   };
 
   const handleCompositionEnd = (event: CompositionEvent<HTMLTextAreaElement>): void => {
     composingRef.current = false;
+    if (touchModeRef.current) {
+      const field = event.currentTarget;
+      const commands = inputBufferRef.current.endComposition(field.value, event.data ?? "");
+      if (commands.length > 0) {
+        if (sendCommands(commands)) {
+          syncProxyField();
+        } else {
+          resetInputProxy();
+        }
+      } else {
+        syncProxyField();
+      }
+      armAutoDismissIfNeeded();
+      return;
+    }
+    inputBufferRef.current.reset();
     const value = event.data;
     event.currentTarget.value = "";
     if (value) send({ type: "insertText", text: value });
@@ -591,10 +1019,33 @@ export function WorkspacePage({
 
   const handleProxyInput = (event: FormEvent<HTMLTextAreaElement>): void => {
     if (composingRef.current) return;
-    const value = event.currentTarget.value;
-    if (!value) return;
-    event.currentTarget.value = "";
-    send({ type: "insertText", text: value });
+    const field = event.currentTarget;
+    if (suppressedInputRef.current) {
+      // A hardware keydown already sent this character as a key event; some
+      // engines still insert it locally. Drop it and restore the mirror.
+      cancelSuppressedInput();
+      syncProxyField();
+      return;
+    }
+    if (!touchModeRef.current) {
+      // Desktop behavior is unchanged: the local field is only a staging area
+      // for insertions that bypass normal key events (IME, paste, drag/drop).
+      const value = field.value;
+      if (!value) return;
+      field.value = "";
+      send({ type: "insertText", text: value });
+      return;
+    }
+    const commands = inputBufferRef.current.handleInput(field.value);
+    if (commands.length > 0) {
+      if (sendCommands(commands)) {
+        syncProxyField();
+      } else {
+        resetInputProxy();
+      }
+      return;
+    }
+    syncProxyField();
   };
 
   const pointerDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
@@ -607,7 +1058,17 @@ export function WorkspacePage({
     } catch {
       // Pointer capture is best-effort.
     }
+    // A new touch/click can move the remote caret, so the local typing window
+    // no longer matches what the remote field will do next.
+    resetInputProxy();
     if (event.pointerType === "touch") {
+      touchModeRef.current = true;
+      tapRef.current = {
+        x: event.clientX,
+        y: event.clientY,
+        pointerId: event.pointerId,
+        moved: false,
+      };
       pointerStateRef.current = {
         pointerId: event.pointerId,
         kind: "touch",
@@ -623,6 +1084,7 @@ export function WorkspacePage({
       });
       return;
     }
+    tapRef.current = null;
     focusKeyboard();
     const button = pointerButton(event.button);
     let clickCount = 1;
@@ -664,6 +1126,16 @@ export function WorkspacePage({
     if (!point) return;
     if (event.pointerType === "touch") {
       if (active?.kind !== "touch") return;
+      const tap = tapRef.current;
+      if (
+        tap &&
+        tap.pointerId === event.pointerId &&
+        !tap.moved &&
+        !isTapWithinSlop(tap.x, tap.y, event.clientX, event.clientY, TAP_SLOP_PX)
+      ) {
+        // Moving past the slop means this is a drag/scroll, not a tap.
+        tap.moved = true;
+      }
       event.preventDefault();
       send({
         type: "touch",
@@ -690,6 +1162,8 @@ export function WorkspacePage({
     if (!active || active.pointerId !== event.pointerId) return;
     const point = remotePoint(event.clientX, event.clientY);
     pointerStateRef.current = null;
+    const tap = active.kind === "touch" ? tapRef.current : null;
+    if (active.kind === "touch") tapRef.current = null;
     try {
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId);
@@ -700,13 +1174,28 @@ export function WorkspacePage({
     if (!point) return;
     event.preventDefault();
     if (active.kind === "touch") {
+      const cancelled = event.type === "pointercancel";
       send({
         type: "touch",
-        action: event.type === "pointercancel" ? "cancel" : "end",
+        action: cancelled ? "cancel" : "end",
         x: point.x,
         y: point.y,
         modifiers: modifiersOf(event),
       });
+      // Pointerup is still inside the user gesture, so this is the one place
+      // where focusing the proxy can raise the native keyboard. Only a tap
+      // that stayed within TAP_SLOP_PX and only when the remote field is
+      // already editable; the first tap on a field just reveals the keyboard
+      // button, and scrolls never reach this branch as a tap.
+      if (
+        !cancelled &&
+        tap &&
+        tap.pointerId === event.pointerId &&
+        !tap.moved &&
+        isTapWithinSlop(tap.x, tap.y, event.clientX, event.clientY, TAP_SLOP_PX)
+      ) {
+        focusRemoteInputOnTap();
+      }
       return;
     }
     send({
@@ -725,6 +1214,7 @@ export function WorkspacePage({
     const active = pointerStateRef.current;
     if (!active || active.pointerId !== event.pointerId) return;
     pointerStateRef.current = null;
+    if (active.kind === "touch") tapRef.current = null;
     const point = remotePoint(event.clientX, event.clientY);
     if (!point) return;
     if (active.kind === "touch") {
@@ -779,6 +1269,7 @@ export function WorkspacePage({
 
   const newTab = (): void => {
     if (send({ type: "tab.new" })) {
+      resetInputProxy();
       newTabBaselineRef.current = { count: tabs.length, activeId: activeTabIdRef.current };
       window.setTimeout(() => {
         newTabBaselineRef.current = null;
@@ -787,16 +1278,16 @@ export function WorkspacePage({
   };
 
   const switchTab = (tabId: string): void => {
-    send({ type: "tab.switch", tabId });
+    if (send({ type: "tab.switch", tabId })) resetInputProxy();
     focusKeyboard();
   };
 
   const closeTab = (tabId: string): void => {
-    send({ type: "tab.close", tabId });
+    if (send({ type: "tab.close", tabId })) resetInputProxy();
   };
 
   const navigateHistory = (action: "back" | "forward" | "reload"): void => {
-    send({ type: "history", action });
+    if (send({ type: "history", action })) resetInputProxy();
     focusKeyboard();
   };
 
@@ -806,6 +1297,7 @@ export function WorkspacePage({
     if (!normalized) return;
     if (send({ type: "navigate", url: normalized })) {
       addressInputRef.current?.blur();
+      resetInputProxy();
       focusKeyboard();
     }
   };
@@ -893,6 +1385,7 @@ export function WorkspacePage({
   const insertTextToPage = (): void => {
     if (!text) return;
     if (send({ type: "clipboard.paste", text, mode: "insert" })) {
+      resetInputProxy();
       showToast("Текст вставлен в страницу", "success", undefined, 2000);
     }
   };
@@ -936,8 +1429,16 @@ export function WorkspacePage({
       case "tabs": {
         setTabs(event.tabs);
         const active = event.tabs.find((tab) => tab.active) ?? null;
+        const previousActive = activeTabIdRef.current;
+        const nextActive = active?.id ?? null;
         setActiveTabId(active?.id ?? null);
-        activeTabIdRef.current = active?.id ?? null;
+        activeTabIdRef.current = nextActive;
+        if (previousActive !== nextActive) {
+          // Focus state belongs to a tab; never let a stale tab's editable
+          // state keep the local keyboard open.
+          setFocusState(null);
+          resetInputProxy();
+        }
         if (!addressFocusedRef.current) {
           setAddress(active ? displayUrl(active.url) : "");
         }
@@ -1010,6 +1511,10 @@ export function WorkspacePage({
         showToast(event.message, "error");
         return;
       }
+      case "focusState": {
+        setFocusState(event);
+        return;
+      }
       case "pong":
       default:
         return;
@@ -1033,7 +1538,7 @@ export function WorkspacePage({
     (connectionStatus === "connected" && !hasFrame);
 
   return (
-    <div className="workspace-shell">
+    <div className="workspace-shell" ref={shellRef}>
       <AppHeader />
       {preparationBar}
       <div className="workspace-main" ref={workspaceMainRef}>
@@ -1205,6 +1710,22 @@ export function WorkspacePage({
                     ))}
                   </select>
                   <div className="menu-divider" />
+                  {isAdmin ? (
+                    <>
+                      <button
+                        type="button"
+                        className="menu-item"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setDiagnosticsVisible((visible) => !visible);
+                        }}
+                      >
+                        {diagnosticsVisible ? "Скрыть диагностику" : "Диагностика потока"}
+                      </button>
+                      <div className="menu-divider" />
+                    </>
+                  ) : null}
                   <button
                     type="button"
                     className="menu-item"
@@ -1278,20 +1799,40 @@ export function WorkspacePage({
               ) : null}
             </div>
           ) : null}
+          {touchCapable && canControl && remoteEditable && !overlayVisible ? (
+            <button
+              type="button"
+              className={`keyboard-toggle${localKeyboardActive ? " active" : ""}`}
+              aria-label="Открыть клавиатуру"
+              title={localKeyboardActive ? "Клавиатура открыта" : "Открыть клавиатуру"}
+              onClick={handleKeyboardButtonClick}
+            >
+              <KeyboardIcon size={20} />
+            </button>
+          ) : null}
           <textarea
             ref={keyCaptureRef}
             className="key-capture"
             aria-hidden="true"
             tabIndex={-1}
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
+            inputMode={proxyAttributes.inputMode}
+            enterKeyHint={proxyAttributes.enterKeyHint}
+            autoComplete={proxyAttributes.autoComplete}
+            autoCorrect={proxyAttributes.autoCorrect}
+            autoCapitalize={proxyAttributes.autoCapitalize}
+            spellCheck={proxyAttributes.spellCheck}
             onKeyDown={handleKeyDown}
             onKeyUp={handleKeyUp}
-            onBlur={releasePressedKeys}
+            onFocus={handleFieldFocus}
+            onBlur={handleFieldBlur}
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
             onInput={handleProxyInput}
+          />
+          <StreamDiagnostics
+            visible={isAdmin && diagnosticsVisible}
+            data={diagnosticsData}
+            onClose={() => setDiagnosticsVisible(false)}
           />
         </div>
       </div>

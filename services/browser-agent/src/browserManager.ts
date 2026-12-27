@@ -24,6 +24,7 @@ import {
   type AgentEvent,
   type AgentInitMessage,
   type ClientMessage,
+  type FocusStateEvent,
   type StreamQuality,
   type TabInfo,
 } from "@rb/protocol";
@@ -44,6 +45,14 @@ import {
   readTabSession,
   writeTabSession,
 } from "./tabSession.js";
+import {
+  FOCUS_BINDING_NAME,
+  FOCUS_TRACKER_SCRIPT,
+  focusStateKey,
+  inspectFocusState,
+  type FocusMetadata,
+} from "./focusTracker.js";
+import { LatestFramePump } from "./framePump.js";
 import { normalizeNavigationUrl, UrlRejectedError } from "./urlGuard.js";
 
 const CLIPBOARD_INIT_SCRIPT = `
@@ -204,6 +213,12 @@ function normalizeViewport(width: number, height: number): { width: number; heig
   };
 }
 
+function isMoveMessage(message: ClientMessage): boolean {
+  return (
+    (message.type === "mouse" || message.type === "touch") && message.action === "move"
+  );
+}
+
 interface ClientSession {
   id: string;
   ws: WebSocket;
@@ -216,6 +231,9 @@ interface ClientSession {
   ready: boolean;
   preReady: ClientMessage[];
   queue: Promise<void>;
+  framePump: LatestFramePump | null;
+  pendingMove: ClientMessage | null;
+  moveTimer: NodeJS.Timeout | null;
 }
 
 interface WorkspaceInfo {
@@ -280,11 +298,14 @@ export class BrowserManager {
   private disposing = false;
   private browserStartedAt: Date | null = null;
   private lastError: string | null = null;
-  private lastFrameSentAt = 0;
   private suppressClipboardPushUntil = 0;
   private lastClipboardPush: { text: string; at: number } = { text: "", at: 0 };
   private viewport = { width: 1280, height: 800 };
   private pendingFileChoosers = new Map<string, PendingFileChooser>();
+  private focusStateRevision = 0;
+  private lastFocusEmitted: { tabId: string; key: string } | null = null;
+  private focusRefreshTimer: NodeJS.Timeout | null = null;
+  private focusRefreshSerial = 0;
   private readonly uploadRoot = path.join(os.tmpdir(), "rb-uploads");
   private readonly profileMarker: string;
   private readonly tabSessionFile: string;
@@ -308,6 +329,15 @@ export class BrowserManager {
     ws.on("close", () => {
       clearTimeout(initTimer);
       this.sockets.delete(ws);
+      if (session) {
+        session.framePump?.close();
+        session.framePump = null;
+        if (session.moveTimer) {
+          clearTimeout(session.moveTimer);
+          session.moveTimer = null;
+        }
+        session.pendingMove = null;
+      }
       if (session && this.client === session) {
         this.handleClientDisconnected(session);
       }
@@ -350,8 +380,23 @@ export class BrowserManager {
         ready: false,
         preReady: [],
         queue: Promise.resolve(),
+        framePump: null,
+        pendingMove: null,
+        moveTimer: null,
       };
       const currentSession = session;
+      currentSession.framePump = new LatestFramePump(
+        {
+          isOpen: () => ws.readyState === WebSocket.OPEN,
+          bufferedAmount: () => ws.bufferedAmount,
+          send: (frame) => {
+            ws.send(frame, { binary: true });
+          },
+        },
+        {
+          minIntervalMs: () => STREAM_PRESETS[currentSession.quality].minIntervalMs,
+        },
+      );
       const init = parsed.data;
       void this.enqueueLifecycle(() => this.initializeSession(currentSession, init)).catch((error) => {
         this.handleInitFailure(currentSession, error);
@@ -427,6 +472,29 @@ export class BrowserManager {
       }
       session.preReady.push(message);
       return;
+    }
+    if (isMoveMessage(message)) {
+      session.pendingMove = message;
+      if (!session.moveTimer) {
+        session.moveTimer = setTimeout(() => {
+          session.moveTimer = null;
+          const pending = session.pendingMove;
+          session.pendingMove = null;
+          if (pending) {
+            this.enqueueClientCommand(session, () => this.handleCommand(session, pending));
+          }
+        }, 4);
+      }
+      return;
+    }
+    if (session.pendingMove) {
+      if (session.moveTimer) {
+        clearTimeout(session.moveTimer);
+        session.moveTimer = null;
+      }
+      const pending = session.pendingMove;
+      session.pendingMove = null;
+      this.enqueueClientCommand(session, () => this.handleCommand(session, pending));
     }
     if (message.type === "filechooser.select") {
       // File transfer can take seconds and must not block input events.
@@ -552,6 +620,9 @@ export class BrowserManager {
       width: this.viewport.width,
       height: this.viewport.height,
     });
+    this.lastFocusEmitted = null;
+    const activeTab = this.activeTabInternal();
+    if (activeTab) this.scheduleFocusRefresh(activeTab, 0);
     const pending = session.preReady;
     session.preReady = [];
     for (const message of pending) {
@@ -570,6 +641,8 @@ export class BrowserManager {
     this.client = null;
     session.ready = false;
     session.preReady = [];
+    this.cancelFocusRefresh();
+    this.lastFocusEmitted = null;
     void this.enqueueMutation(async () => {
       // A reconnect may have already installed a new client while this task
       // was waiting in the mutation queue.
@@ -891,6 +964,8 @@ export class BrowserManager {
     this.browserStartedAt = null;
     this.stopTitlePolling();
     this.cancelIdleSuspend();
+    this.cancelFocusRefresh();
+    this.lastFocusEmitted = null;
     this.tabs.clear();
     this.tabsByPage.clear();
     this.activeTabId = null;
@@ -984,6 +1059,7 @@ export class BrowserManager {
     if (this.config.browserEngine === "chrome-headed") {
       await this.installChromeHeadedClipboardInternal(page, cdp);
     }
+    await this.installFocusTrackerInternal(tab);
     cdp.on("Page.screencastFrame", (event) => {
       void this.handleScreencastFrame(tab, event);
     });
@@ -1042,6 +1118,95 @@ export class BrowserManager {
     await cdp.send("Runtime.evaluate", { expression: CLIPBOARD_INIT_SCRIPT }).catch(() => undefined);
   }
 
+  private async installFocusTrackerInternal(tab: TabState): Promise<void> {
+    const { cdp } = tab;
+    cdp.on("Runtime.bindingCalled", (event) => {
+      if (event.name !== FOCUS_BINDING_NAME || tab.removed) return;
+      // The page only tells us that focus may have moved; the state itself is
+      // computed by the agent, so a page cannot inject arbitrary metadata.
+      this.scheduleFocusRefresh(tab, 40);
+    });
+    cdp.on("Page.frameNavigated", (event) => {
+      if (tab.removed) return;
+      // Raw CDP bindings are lost when a document is replaced. Re-register for
+      // the new document and recompute focus once it has had time to run its
+      // own autofocus handlers.
+      void cdp.send("Runtime.addBinding", { name: FOCUS_BINDING_NAME }).catch(() => undefined);
+      if (!event.frame.parentId) {
+        this.lastFocusEmitted = null;
+      }
+      this.scheduleFocusRefresh(tab, 60);
+    });
+    await cdp.send("Page.enable").catch(() => undefined);
+    await cdp.send("Runtime.addBinding", { name: FOCUS_BINDING_NAME }).catch(() => undefined);
+    await cdp
+      .send("Page.addScriptToEvaluateOnNewDocument", { source: FOCUS_TRACKER_SCRIPT })
+      .catch(() => undefined);
+    for (const frame of tab.page.frames()) {
+      await frame.evaluate(FOCUS_TRACKER_SCRIPT).catch(() => undefined);
+    }
+  }
+
+  private cancelFocusRefresh(): void {
+    this.focusRefreshSerial += 1;
+    if (this.focusRefreshTimer) {
+      clearTimeout(this.focusRefreshTimer);
+      this.focusRefreshTimer = null;
+    }
+  }
+
+  private scheduleFocusRefresh(tab: TabState, delayMs = 40): void {
+    if (tab.removed || this.activeTabId !== tab.id) return;
+    if (!this.client?.ready) return;
+    this.focusRefreshSerial += 1;
+    if (this.focusRefreshTimer) clearTimeout(this.focusRefreshTimer);
+    this.focusRefreshTimer = setTimeout(() => {
+      this.focusRefreshTimer = null;
+      void this.refreshFocusStateInternal(tab);
+    }, delayMs);
+    this.focusRefreshTimer.unref();
+  }
+
+  private async refreshFocusStateInternal(tab: TabState): Promise<void> {
+    if (tab.removed || this.activeTabId !== tab.id) return;
+    const session = this.client;
+    if (!session?.ready) return;
+    const serial = this.focusRefreshSerial;
+    let metadata: FocusMetadata;
+    try {
+      metadata = await inspectFocusState(tab.page);
+    } catch {
+      return;
+    }
+    if (serial !== this.focusRefreshSerial) return;
+    if (tab.removed || this.activeTabId !== tab.id || this.client !== session || !session.ready) {
+      return;
+    }
+    const key = focusStateKey(tab.id, metadata);
+    if (
+      this.lastFocusEmitted &&
+      this.lastFocusEmitted.tabId === tab.id &&
+      this.lastFocusEmitted.key === key
+    ) {
+      return;
+    }
+    this.lastFocusEmitted = { tabId: tab.id, key };
+    this.focusStateRevision += 1;
+    const event: FocusStateEvent = {
+      type: "focusState",
+      tabId: tab.id,
+      revision: this.focusStateRevision,
+      focusId: metadata.focusId,
+      kind: metadata.kind,
+      editable: metadata.editable,
+      multiline: metadata.multiline,
+      ...(metadata.sensitive ? { sensitive: true } : {}),
+      ...(metadata.inputMode ? { inputMode: metadata.inputMode } : {}),
+      ...(metadata.enterKeyHint ? { enterKeyHint: metadata.enterKeyHint } : {}),
+    };
+    this.sendJson(session, event);
+  }
+
   private activeTabInternal(): TabState | null {
     if (!this.activeTabId) return null;
     const tab = this.tabs.get(this.activeTabId);
@@ -1080,6 +1245,8 @@ export class BrowserManager {
     }
     this.emitTabs();
     this.schedulePersistTabs();
+    this.lastFocusEmitted = null;
+    this.scheduleFocusRefresh(tab, 30);
     this.logger.debug("tab_activate_emitted");
     if (this.client?.ready) {
       await this.startScreencastInternal(tab);
@@ -1188,7 +1355,6 @@ export class BrowserManager {
         everyNthFrame: 1,
       });
       tab.screencastActive = true;
-      this.lastFrameSentAt = 0;
     } catch {
       tab.screencastActive = false;
       this.logger.warn("screencast_start_failed");
@@ -1198,6 +1364,7 @@ export class BrowserManager {
   private async stopScreencastInternal(tab: TabState): Promise<void> {
     if (!tab.screencastActive) return;
     tab.screencastActive = false;
+    this.client?.framePump?.clearPending();
     try {
       await tab.cdp.send("Page.stopScreencast");
     } catch {
@@ -1227,16 +1394,11 @@ export class BrowserManager {
   }
 
   private sendFrame(session: ClientSession, jpeg: Buffer): void {
-    if (!session.ready || session.ws.readyState !== WebSocket.OPEN) return;
-    if (session.ws.bufferedAmount > 4 * 1024 * 1024) return;
+    if (!session.ready || !session.framePump) return;
     const frame = Buffer.allocUnsafe(jpeg.length + 1);
     frame[0] = BINARY_FRAME_JPEG;
     jpeg.copy(frame, 1);
-    try {
-      session.ws.send(frame, { binary: true });
-    } catch {
-      // Close handler will clean up.
-    }
+    session.framePump.push(frame);
   }
 
   private async handleScreencastFrame(
@@ -1258,10 +1420,6 @@ export class BrowserManager {
     ) {
       return;
     }
-    const now = Date.now();
-    const preset = STREAM_PRESETS[session.quality];
-    if (now - this.lastFrameSentAt < preset.minIntervalMs) return;
-    this.lastFrameSentAt = now;
     this.sendFrame(session, Buffer.from(event.data, "base64"));
   }
 
@@ -1314,6 +1472,7 @@ export class BrowserManager {
           clickCount: message.clickCount ?? 1,
           modifiers: message.modifiers ? modifierMask(message.modifiers) : 0,
         });
+        if (message.action !== "move") this.scheduleFocusRefresh(tab, 60);
         return;
       }
       case "key": {
@@ -1358,6 +1517,12 @@ export class BrowserManager {
           text,
           unmodifiedText: text,
         });
+        if (
+          message.action === "down" &&
+          (key === "Tab" || key === "Escape" || key === "Enter")
+        ) {
+          this.scheduleFocusRefresh(tab, 60);
+        }
         return;
       }
       case "touch": {
@@ -1394,6 +1559,7 @@ export class BrowserManager {
           touchPoints: type === "touchEnd" || type === "touchCancel" ? [] : [touchPoint],
           modifiers: modifierMask(message.modifiers),
         });
+        if (message.action !== "move") this.scheduleFocusRefresh(tab, 60);
         return;
       }
       case "insertText": {
@@ -1413,6 +1579,7 @@ export class BrowserManager {
         }
         await this.refreshTabsMetadata();
         this.scheduleEmitTabs();
+        this.scheduleFocusRefresh(tab, 80);
         return;
       }
       case "history": {
@@ -1431,6 +1598,7 @@ export class BrowserManager {
         }
         await this.refreshTabsMetadata();
         this.scheduleEmitTabs();
+        this.scheduleFocusRefresh(tab, 80);
         return;
       }
       case "tab.new": {
@@ -1451,6 +1619,7 @@ export class BrowserManager {
             } catch {
               this.sendError(session, "navigation_failed", "Не удалось открыть страницу");
             }
+            this.scheduleFocusRefresh(tab, 80);
           }
         }
         await this.refreshTabsMetadata();
@@ -1497,6 +1666,7 @@ export class BrowserManager {
           } else {
             await this.startScreencastInternal(tab);
             await this.sendScreenshotInternal(tab);
+            this.scheduleFocusRefresh(tab, 60);
           }
         });
         return;
@@ -1841,6 +2011,8 @@ export class BrowserManager {
     this.externalChrome = null;
     this.stopTitlePolling();
     this.cancelPendingFileChoosers();
+    this.cancelFocusRefresh();
+    this.lastFocusEmitted = null;
     this.tabs.clear();
     this.tabsByPage.clear();
     this.activeTabId = null;

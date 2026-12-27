@@ -508,6 +508,21 @@ textarea:focus-visible,
   background: var(--surface);
 }
 
+/* Mobile keyboard bridge: while a soft keyboard covers the layout viewport,
+   pin the shell to the visual viewport geometry reported by
+   syncVisualViewportPin(). The class is only applied when the keyboard is
+   actually open (or the visual viewport is scrolled), so normal touch
+   scrolling and toolbar changes do not make the shell jump. */
+.workspace-shell.vv-pinned {
+  position: fixed;
+  top: var(--rb-vv-top, 0px);
+  left: var(--rb-vv-left, 0px);
+  width: var(--rb-vv-width, 100vw);
+  height: var(--rb-vv-height, 100vh);
+  max-height: var(--rb-vv-height, 100vh);
+  overscroll-behavior: none;
+}
+
 .workspace-main {
   display: flex;
   flex: 1 1 auto;
@@ -529,6 +544,8 @@ textarea:focus-visible,
   gap: 8px;
   min-height: 48px;
   padding: 6px 12px;
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
+  padding-left: max(12px, env(safe-area-inset-left, 0px));
   border-bottom: 1px solid var(--border-light);
   background: var(--surface);
 }
@@ -823,6 +840,57 @@ textarea:focus-visible,
   background: rgba(255, 255, 255, 0.1);
 }
 
+/* Floating keyboard button shown for touch users while a remote editable
+   field owns focus. It sits above the canvas and respects notch/home-indicator
+   safe areas; when the shell is pinned to the visual viewport it stays just
+   above the native keyboard. */
+.keyboard-toggle {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.keyboard-toggle:hover {
+  background: #fff;
+}
+
+.keyboard-toggle:active {
+  transform: scale(0.96);
+}
+
+.keyboard-toggle.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.keyboard-toggle.active:hover {
+  background: var(--accent-hover);
+}
+
+.keyboard-toggle:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.75), 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+
 .key-capture {
   position: fixed;
   top: 0;
@@ -834,6 +902,13 @@ textarea:focus-visible,
   opacity: 0;
   pointer-events: none;
   resize: none;
+  /* iOS Safari zooms the page on focus when an input's font-size is under
+     16px. The 1px proxy field must never trigger that zoom. */
+  font-size: 16px;
+  line-height: 1;
+  color: transparent;
+  background: transparent;
+  caret-color: transparent;
 }
 
 /* Auth header + workspace share header style, so it stays fixed while the
@@ -1615,6 +1690,8 @@ textarea:focus-visible,
     flex-wrap: wrap;
     row-gap: 6px;
     padding: 6px 8px;
+    padding-right: max(8px, env(safe-area-inset-right, 0px));
+    padding-left: max(8px, env(safe-area-inset-left, 0px));
   }
 
   .toolbar-nav {
