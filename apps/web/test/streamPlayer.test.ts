@@ -220,3 +220,14 @@ test("revocation and logout release the track and suppress pending answers, call
   assert.equal(sent.length, 0);
   assert.equal(player.stats.lastFrameAt, null);
 });
+
+test("peer-reflexive TURN pair retains relay protocol without exposing addresses", () => {
+  const mock = report(0);
+  const local = mock.get("l");
+  local.candidateType = "prflx";
+  local.relayProtocol = "udp";
+  const stats = receiverStats(mock, null)!;
+  assert.equal(stats.localType, "prflx");
+  assert.equal(stats.relayProtocol, "udp");
+  assert.equal(JSON.stringify(stats).includes("private"), false);
+});

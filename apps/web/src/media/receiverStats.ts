@@ -4,6 +4,7 @@ export interface ReceiverStats {
   codec: string | null;
   localType: string | null;
   remoteType: string | null;
+  relayProtocol: string | null;
   rttMs: number | null;
   jitterMs: number | null;
   lossPct: number | null;
@@ -52,6 +53,8 @@ export function receiverStats(report: RTCStatsReport, previous: ReceiverStats | 
     source: video.id,
     codec: typeof codec === "string" ? codec.replace(/^video\//i, "") : null,
     localType: report.get(pair?.localCandidateId)?.candidateType ?? null,
+    // A mapped TURN endpoint may be reported as peer-reflexive by Chromium.
+    relayProtocol: report.get(pair?.localCandidateId)?.relayProtocol ?? null,
     remoteType: report.get(pair?.remoteCandidateId)?.candidateType ?? null,
     rttMs: milliseconds(pair?.currentRoundTripTime),
     jitterMs: milliseconds(video.jitter),

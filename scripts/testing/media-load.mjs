@@ -208,6 +208,8 @@ async function online(worker, previousReady = 0) {
       screen.transport === transport && document.querySelector(".conn-pill.connected") !== null;
   }, { previousReady, transport }, { timeout: 60_000, polling: 50 });
   const sample = await page.evaluate(() => window.__rbLatency.mediaSample());
+  if (env.LOAD_DEBUG === "1") emit("path", { local: sample.localType, remote: sample.remoteType,
+    protocol: sample.relayProtocol, policy: sample.icePolicy });
   checkMedia(sample);
 }
 
@@ -216,7 +218,9 @@ function checkMedia(sample) {
   if (!rtc) return;
   check(sample.codec === "video/H264" && sample.framesDecoded > 0, "missing_h264_decode");
   if (ice !== "any") {
-    const relay = sample.localType === "relay" || sample.remoteType === "relay";
+    const relay = sample.localType === "relay" || sample.remoteType === "relay" ||
+      ["udp", "tcp", "tls"].includes(sample.relayProtocol);
+    if (ice === "relay") check(sample.icePolicy === "relay", "relay_policy_missing");
     check(sample.localType && sample.remoteType && relay === (ice === "relay"), "unexpected_ice_path");
   }
 }
@@ -412,7 +416,7 @@ async function measure(w, phase, seq, deadline) {
     started, seq, phase, mode, worker: id, slot: w.slot, transport, quality, device,
     elapsedMs: round(elapsed), codec: after.codec || "JPEG",
     logical: data.viewport, width: rtc ? after.width : data.width, height: rtc ? after.height : data.height,
-    localIce: after.localType, remoteIce: after.remoteType,
+    localIce: after.localType, remoteIce: after.remoteType, relayProtocol: after.relayProtocol, icePolicy: after.icePolicy,
     rttMs: round(after.roundTripTime * 1000), jitterMs: round(after.jitter * 1000),
     lostPackets: delta("packetsLost"), dropped: delta("framesDropped"), freezes: delta("freezeCount"),
     bufferedMaxBytes: data.buffered, maxDrawGapMs: round(data.maxDrawGap),

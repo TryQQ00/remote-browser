@@ -386,6 +386,8 @@
       roundTripTime: pair?.currentRoundTripTime,
       codec: report.get(video.codecId)?.mimeType,
       localType: report.get(pair?.localCandidateId)?.candidateType,
+      relayProtocol: report.get(pair?.localCandidateId)?.relayProtocol,
+      icePolicy: latestPeer.getConfiguration().iceTransportPolicy,
       remoteType: report.get(pair?.remoteCandidateId)?.candidateType,
       width: video.frameWidth,
       height: video.frameHeight,

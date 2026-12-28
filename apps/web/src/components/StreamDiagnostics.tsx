@@ -51,7 +51,7 @@ export function StreamDiagnostics({
       ["Пропущено кадров", formatValue(receiver?.framesDropped ?? null, "")],
       ["Зависаний", formatValue(receiver?.freezeCount ?? null, "")],
       ["Пара ICE", ice ?? "—"],
-      ["Маршрут", ice ? (ice.includes("relay") ? "TURN" : "Direct") : "—"],
+      ["Маршрут", ice ? (receiver?.relayProtocol ? `TURN (${receiver.relayProtocol})` : ice.includes("relay") ? "TURN" : "Direct") : "—"],
       ["CPU энкодера", formatValue(encoder?.cpuPct ?? null, " %")],
     );
     if (encoder) {
