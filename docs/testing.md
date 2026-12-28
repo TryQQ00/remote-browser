@@ -1,5 +1,9 @@
 # Тестирование
 
+**WebRTC v2** · [Фактические результаты](webrtc-release.md) ·
+[Как повторить тесты](#10-изолированный-стенд-webrtc-v2).
+Разделы 1–9 описывают предыдущие этапы.
+
 Дата локальных проверок: **22.12.2026** (с учётом предыдущих этапов 17–18.12).
 Окружение: Windows 11, Node.js 26.3
 (для сборки), Docker Desktop 29.10, Playwright 1.66 / Chromium из
@@ -470,3 +474,87 @@ browser-1 как canary, затем browser-2…5. Проверка canary вы�
 
 Ограничение: в production не проверялись реальные iOS/Android-устройства и
 повторный 5-слотовый стресс-тест после изменений; проверка была на одном слоте.
+
+## 10. Изолированный стенд WebRTC v2
+
+Используйте отдельный Linux amd64 со свободными портами, Docker Compose,
+Node 24 и cgroup v2. Проект `rb-media-test` использует тестовые ключи,
+профили и фиктивный сайт. Приложение доступно только на локальном порту 3100.
+Для теста внутри сети Docker в качестве сигнального адреса подойдёт
+`192.0.2.1`. Приёмник `viewer.mjs` подменяет адрес в ICE-кандидате на
+приватный IP тестового app. Внешний UDP и TURN проверяйте отдельно.
+
+```bash
+npm ci
+npm run build
+npm run typecheck
+npm test
+CHROME_CHANNEL=chrome TEST_ICE_RESTART=1 node scripts/testing/player-loopback.mjs
+
+node scripts/testing/render-media-stack.mjs >media-test.yml
+export WEBRTC_PUBLIC_IP=192.0.2.1 BROWSER_CPUS=1.15
+dc_test() { docker compose -f media-test.yml "$@"; }
+dc_test config --quiet
+dc_test up -d --build --wait
+# Однократно в чистой базе стенда
+printf '%s' 'E2eAdminTemp1!' | dc_test exec -T app node apps/server/dist/cli.js \
+  create-admin --username e2e_admin --display-name "E2E Admin" --password-stdin
+
+mkdir -p test-results/runs
+chown 1001:1001 test-results/runs
+docker run -d --name rb-v2-viewer --init --read-only \
+  --tmpfs /tmp:rw,size=256m,mode=1777 --memory 1200m --shm-size=256m \
+  --security-opt=seccomp=deploy/docker/chromium-seccomp.json \
+  --security-opt=no-new-privileges --cap-drop=ALL --network rb-media-test_edge \
+  -v "$PWD/scripts/testing:/app/scripts/testing:ro" \
+  -v "$PWD/test-results/runs:/app/test-results" \
+  --entrypoint sleep remote-browser-agent:rtc-test 14400
+
+python3 scripts/testing/sample-cgroups.py rb-media-test 6000 >test-results/slots.jsonl &
+python3 scripts/testing/sample-cgroups.py rb-v2-viewer 6000 >test-results/viewer.jsonl &
+docker exec -e LOAD_USERS=3 -e LOAD_PHASE_SECONDS=30 -e LOAD_DURATION_SECONDS=3600 \
+  -e LOAD_OUT=test-results/soak rb-v2-viewer node scripts/testing/viewer.mjs
+python3 scripts/testing/media-resources.py test-results/slots.jsonl \
+  test-results/runs/soak --viewer test-results/viewer.jsonl
+```
+
+Запускайте проверки по очереди. Нагрузка идёт от одного до трёх тестовых
+сотрудников. Сценарий проверяет вход, цветовую метку страницы, независимые
+идентификаторы слотов, вкладку и счётчики обработанных действий. Он сравнивает
+цвет в центре декодированного кадра с ожидаемым после отправки клавиши.
+Отдельно проверяйте `summary.json`, пропуски проб, ошибки и счётчики `getStats`.
+Для WebRTC необходимы `video/H264`, декодированные кадры и ноль JPEG. Пропущенная
+проба может отсутствовать в процентилях, поэтому проверяйте `probeFailures`.
+
+```bash
+for n in 1 2 3; do
+  for transport in webrtc websocket; do
+    fallback=0
+    if [ "$transport" = websocket ]; then fallback=1; fi
+    docker exec -e LOAD_USERS="$n" -e LOAD_PHASE_SECONDS=18 \
+      -e LOAD_PHASES=read,animated,static -e LOAD_SCREENSHOTS=1 \
+      -e LOAD_EXPECT="$transport" -e LOAD_FORCE_FALLBACK="$fallback" \
+      -e LOAD_OUT="test-results/$transport-$n" rb-v2-viewer node scripts/testing/viewer.mjs
+  done
+done
+bash scripts/testing/run-netem.sh
+bash scripts/testing/run-netem.sh outage
+docker stop rb-v2-viewer
+dc_test stop
+```
+
+Для проверки координат добавьте `-e LOAD_GEOMETRY=1` к запуску с одним
+сотрудником. Для разных экранов используйте `LOAD_DEVICE=fullhd`, `retina`,
+`phone`. Для профилей — `LOAD_QUALITY=low`, `balanced`, `high`. При
+`LOAD_SCREENSHOTS=1` сохраняются видимая область, кадр декодера и отдельный
+рендер HTML в Chrome приёмника. Режим `phone` эмулирует сенсорный Chromium.
+
+`run-netem.sh` требует root, `tc` и `nsenter`. Скрипт проверяет имена
+контейнеров, проект и сетевые пространства имён. Ограничения действуют
+только на тестовом мосту. Для проверки внешнего маршрута с отдельного
+устройства пробросьте HTTP на localhost:3100 через SSH. На тестовой машине
+настройте `MEDIA_BIND_IP`, `WEBRTC_PUBLIC_IP` и собственный тестовый TURN.
+Запускайте `media-load.mjs` без `viewer.mjs` с `LOAD_ICE=direct` или
+`LOAD_ICE=relay`. Для регрессионной проверки нужен отдельный чистый стенд,
+поскольку подготовка профиля занимает свободный слот. Укажите
+`E2E_EXPECT_WEBRTC=1` для `scripts/testing/e2e.mjs`, когда H.264 уже настроен.

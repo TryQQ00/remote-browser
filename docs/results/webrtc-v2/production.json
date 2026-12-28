@@ -1,0 +1,513 @@
+{
+  "prod1": [
+    {
+      "event": "authenticated",
+      "slotId": "slot-2",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "frames": 1,
+      "playout": true
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-2",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "private-file-roundtrip",
+      "workers": 1
+    },
+    {
+      "event": "decode",
+      "slot": 2,
+      "seconds": 40,
+      "fps": 14,
+      "kbps": 52,
+      "width": 960,
+      "height": 506,
+      "rttMs": 335,
+      "dropped": 0
+    },
+    {
+      "event": "reconnect",
+      "ms": 5849
+    },
+    {
+      "event": "passed",
+      "count": 1,
+      "fallback": false,
+      "relay": false
+    }
+  ],
+  "prod-fallback": [
+    {
+      "event": "authenticated",
+      "slotId": "slot-2",
+      "codec": "JPEG"
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-2",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "private-file-roundtrip",
+      "workers": 1
+    },
+    {
+      "event": "reconnect",
+      "ms": 1999
+    },
+    {
+      "event": "passed",
+      "count": 1,
+      "fallback": true,
+      "relay": false
+    }
+  ],
+  "prod-udp": [
+    {
+      "event": "authenticated",
+      "slotId": "slot-2",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "route": "udp",
+      "frames": 3,
+      "playout": true
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-2",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "private-file-roundtrip",
+      "workers": 1
+    },
+    {
+      "event": "decode",
+      "slot": 2,
+      "seconds": 5,
+      "fps": 13,
+      "kbps": 99,
+      "width": 1366,
+      "height": 720,
+      "rttMs": 244,
+      "dropped": 17
+    },
+    {
+      "event": "reconnect",
+      "ms": 5809
+    },
+    {
+      "event": "passed",
+      "count": 1,
+      "fallback": false,
+      "relay": true
+    }
+  ],
+  "prod-tcp": [
+    {
+      "event": "authenticated",
+      "slotId": "slot-2",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "route": "tcp",
+      "frames": 4,
+      "playout": true
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-2",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "private-file-roundtrip",
+      "workers": 1
+    },
+    {
+      "event": "decode",
+      "slot": 2,
+      "seconds": 5,
+      "fps": 13,
+      "kbps": 58,
+      "width": 1366,
+      "height": 720,
+      "rttMs": 191,
+      "dropped": 0
+    },
+    {
+      "event": "reconnect",
+      "ms": 7500
+    },
+    {
+      "event": "passed",
+      "count": 1,
+      "fallback": false,
+      "relay": true
+    }
+  ],
+  "prod2": [
+    {
+      "event": "authenticated",
+      "slotId": "slot-2",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "frames": 4,
+      "playout": true
+    },
+    {
+      "event": "failed",
+      "stage": "click-2",
+      "kind": "TimeoutError"
+    }
+  ],
+  "prod2b": [
+    {
+      "event": "failed",
+      "stage": "decode-2",
+      "kind": "TimeoutError",
+      "timeout": "page.waitForSelector: Timeout 45000ms exceeded."
+    }
+  ],
+  "prod2c": [
+    {
+      "event": "authenticated",
+      "slotId": "slot-2",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "frames": 2,
+      "playout": true
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-2",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "authenticated",
+      "slotId": "slot-3",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "frames": 1,
+      "playout": true
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-3",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "private-file-roundtrip",
+      "workers": 2
+    },
+    {
+      "event": "decode",
+      "slot": 2,
+      "seconds": 20,
+      "fps": 10.4,
+      "kbps": 37,
+      "width": 960,
+      "height": 506,
+      "rttMs": 191,
+      "dropped": 20
+    },
+    {
+      "event": "decode",
+      "slot": 3,
+      "seconds": 20,
+      "fps": 12,
+      "kbps": 61,
+      "width": 1366,
+      "height": 720,
+      "rttMs": 246,
+      "dropped": 33
+    },
+    {
+      "event": "reconnect",
+      "ms": 4858
+    },
+    {
+      "event": "passed",
+      "count": 2,
+      "fallback": false,
+      "relay": false
+    }
+  ],
+  "prod3": [
+    {
+      "event": "authenticated",
+      "slotId": "slot-2",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "frames": 9,
+      "playout": true
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-2",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "authenticated",
+      "slotId": "slot-3",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "frames": 3,
+      "playout": true
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-3",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "diag",
+      "events": [],
+      "transport": "webrtc",
+      "state": "restarting"
+    },
+    {
+      "event": "diag",
+      "events": [
+        "rtc.fallback/client_fallback"
+      ],
+      "transport": "websocket",
+      "state": "playing"
+    },
+    {
+      "event": "diag",
+      "events": [
+        "rtc.fallback/client_fallback"
+      ],
+      "transport": "websocket",
+      "state": "playing"
+    },
+    {
+      "event": "failed",
+      "stage": "decode-4",
+      "kind": "TimeoutError",
+      "timeout": "page.waitForSelector: Timeout 45000ms exceeded."
+    }
+  ],
+  "prod3b": [
+    {
+      "event": "authenticated",
+      "slotId": "slot-2",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "frames": 10,
+      "playout": true
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-2",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "authenticated",
+      "slotId": "slot-3",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "frames": 4,
+      "playout": true
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-3",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "authenticated",
+      "slotId": "slot-4",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "frames": 7,
+      "playout": true
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-4",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "private-file-roundtrip",
+      "workers": 3
+    },
+    {
+      "event": "decode",
+      "slot": 2,
+      "seconds": 75,
+      "fps": 9.9,
+      "kbps": 36,
+      "width": 960,
+      "height": 506,
+      "rttMs": 182,
+      "dropped": 36,
+      "lost": 195,
+      "freezes": 32
+    },
+    {
+      "event": "decode",
+      "slot": 3,
+      "seconds": 75,
+      "fps": 10.6,
+      "kbps": 42,
+      "width": 960,
+      "height": 506,
+      "rttMs": 190,
+      "dropped": 51,
+      "lost": 172,
+      "freezes": 31
+    },
+    {
+      "event": "decode",
+      "slot": 4,
+      "seconds": 75,
+      "fps": 11.7,
+      "kbps": 47,
+      "width": 960,
+      "height": 506,
+      "rttMs": 195,
+      "dropped": 38,
+      "lost": 174,
+      "freezes": 36
+    },
+    {
+      "event": "reconnect",
+      "ms": 4872
+    },
+    {
+      "event": "revoked-one-other-two-untouched"
+    },
+    {
+      "event": "passed",
+      "count": 3,
+      "fallback": false,
+      "relay": false
+    }
+  ],
+  "prod3tcp": [
+    {
+      "event": "diag",
+      "events": [
+        "rtc.restart/",
+        "rtc.fallback/first_frame_timeout",
+        "rtc.fallback/client_fallback"
+      ],
+      "transport": "websocket",
+      "state": "playing"
+    },
+    {
+      "event": "failed",
+      "stage": "decode-2",
+      "kind": "TimeoutError",
+      "timeout": "page.waitForSelector: Timeout 45000ms exceeded."
+    }
+  ],
+  "prod3tcp2": [
+    {
+      "event": "authenticated",
+      "slotId": "slot-2",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "route": "tcp",
+      "frames": 11,
+      "playout": true
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-2",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "authenticated",
+      "slotId": "slot-3",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "route": "tcp",
+      "frames": 5,
+      "playout": true
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-3",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "authenticated",
+      "slotId": "slot-4",
+      "codec": "video/H264",
+      "ice": "prflx",
+      "route": "tcp",
+      "frames": 9,
+      "playout": true
+    },
+    {
+      "event": "marker-click-keys",
+      "slotId": "slot-4",
+      "x": 500,
+      "y": 500
+    },
+    {
+      "event": "private-file-roundtrip",
+      "workers": 3
+    },
+    {
+      "event": "diag",
+      "events": [
+        "rtc.restart/",
+        "rtc.fallback/ice_failed",
+        "rtc.fallback/client_fallback"
+      ],
+      "transport": "websocket",
+      "state": "playing"
+    },
+    {
+      "event": "diag",
+      "events": [
+        "rtc.restart/",
+        "rtc.fallback/ice_failed",
+        "rtc.fallback/client_fallback"
+      ],
+      "transport": "websocket",
+      "state": "playing"
+    },
+    {
+      "event": "diag",
+      "events": [],
+      "transport": "webrtc",
+      "state": "playing"
+    },
+    {
+      "event": "failed",
+      "stage": "continuous",
+      "kind": "AssertionError"
+    }
+  ],
+  "threeEncoders": {
+    "samples": 48,
+    "from": "2026-12-28T16:06:09.374691+00:00",
+    "to": "2026-12-28T16:07:47.229223+00:00",
+    "agentCpu": 2.145,
+    "agentAnonMiB": 1853.529,
+    "peakAgentAnonMiB": 1876.6,
+    "hostCpuPct": 58.743,
+    "throttledPct": 6.74,
+    "maxOom": 0,
+    "maxZombies": 0
+  }
+}

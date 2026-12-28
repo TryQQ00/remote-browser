@@ -1,0 +1,707 @@
+{
+  "reference3": {
+    "status": "failed",
+    "wallMs": 37319,
+    "reconnectMs": {
+      "n": 1,
+      "p50": 529.36,
+      "p95": 529.36,
+      "p99": 529.36,
+      "mean": 529.36,
+      "max": 529.36
+    },
+    "all": {
+      "samples": 6,
+      "durationSeconds": 37.3,
+      "frames": 915,
+      "fps": {
+        "n": 6,
+        "mean": 8.471,
+        "p50": 8.364,
+        "p95": 14.008,
+        "p99": 14.043,
+        "max": 14.051
+      },
+      "mbit": {
+        "n": 6,
+        "mean": 0.517,
+        "p50": 0.512,
+        "p95": 0.909,
+        "p99": 0.917,
+        "max": 0.919
+      },
+      "sizes": [
+        "1280x714",
+        "1440x804"
+      ],
+      "inputs": {
+        "n": 144,
+        "mean": 229.6,
+        "p50": 226.95,
+        "p95": 397.68,
+        "p99": 555.059,
+        "max": 613.5
+      },
+      "probeFailures": 0,
+      "lostPackets": 0,
+      "jpegFrames": 0,
+      "dropped": 0,
+      "freezes": 12,
+      "maxDrawGapMs": 733.6,
+      "maxBufferedBytes": 275,
+      "rttMs": {
+        "n": 6,
+        "mean": 3.167,
+        "p50": 3.0,
+        "p95": 5.75,
+        "p99": 5.95,
+        "max": 6
+      },
+      "jitterMs": {
+        "n": 6,
+        "mean": 12.167,
+        "p50": 11.0,
+        "p95": 16.25,
+        "p99": 16.85,
+        "max": 17
+      },
+      "jitterBufferMs": {
+        "n": 6,
+        "mean": 35.623,
+        "p50": 34.484,
+        "p95": 46.754,
+        "p99": 47.157,
+        "max": 47.258
+      },
+      "decodeMs": {
+        "n": 6,
+        "mean": 2.453,
+        "p50": 2.494,
+        "p95": 3.45,
+        "p99": 3.509,
+        "max": 3.524
+      },
+      "typingActions": 0,
+      "typingMismatches": 0,
+      "hostSamples": 18,
+      "hostPct": {
+        "n": 18,
+        "mean": 63.821,
+        "p50": 69.39,
+        "p95": 99.148,
+        "p99": 99.23,
+        "max": 99.25
+      },
+      "stealPct": {
+        "n": 18,
+        "mean": 0.383,
+        "p50": 0.315,
+        "p95": 0.853,
+        "p99": 1.275,
+        "max": 1.38
+      },
+      "browserCPU": {
+        "n": 18,
+        "mean": 1.761,
+        "p50": 1.838,
+        "p95": 3.128,
+        "p99": 3.139,
+        "max": 3.142
+      },
+      "browserAnonMiB": {
+        "n": 18,
+        "mean": 1276.239,
+        "p50": 1278.0,
+        "p95": 1303.145,
+        "p99": 1312.869,
+        "max": 1315.3
+      },
+      "appCPU": 0.078,
+      "viewerCPU": 0.53,
+      "viewerAnonMiB": 388.944,
+      "throttledPct": 8.23,
+      "encodersPerSlotMax": 1,
+      "zombieMax": 0,
+      "oomMax": 0
+    },
+    "animated": {
+      "samples": 3,
+      "durationSeconds": 18.0,
+      "frames": 745,
+      "fps": {
+        "n": 3,
+        "mean": 13.794,
+        "p50": 13.881,
+        "p95": 14.034,
+        "p99": 14.048,
+        "max": 14.051
+      },
+      "mbit": {
+        "n": 3,
+        "mean": 0.883,
+        "p50": 0.877,
+        "p95": 0.915,
+        "p99": 0.918,
+        "max": 0.919
+      },
+      "sizes": [
+        "1280x714"
+      ],
+      "inputs": {
+        "n": 72,
+        "mean": 308.829,
+        "p50": 298.85,
+        "p95": 415.395,
+        "p99": 589.928,
+        "max": 613.5
+      },
+      "probeFailures": 0,
+      "lostPackets": 0,
+      "jpegFrames": 0,
+      "dropped": 0,
+      "freezes": 0,
+      "maxDrawGapMs": 216.5,
+      "maxBufferedBytes": 275,
+      "rttMs": {
+        "n": 3,
+        "mean": 5.333,
+        "p50": 5.0,
+        "p95": 5.9,
+        "p99": 5.98,
+        "max": 6
+      },
+      "jitterMs": {
+        "n": 3,
+        "mean": 14,
+        "p50": 14.0,
+        "p95": 16.7,
+        "p99": 16.94,
+        "max": 17
+      },
+      "jitterBufferMs": {
+        "n": 3,
+        "mean": 37.713,
+        "p50": 38.11,
+        "p95": 44.53,
+        "p99": 45.1,
+        "max": 45.243
+      },
+      "decodeMs": {
+        "n": 3,
+        "mean": 3.325,
+        "p50": 3.229,
+        "p95": 3.494,
+        "p99": 3.518,
+        "max": 3.524
+      },
+      "typingActions": 0,
+      "typingMismatches": 0,
+      "hostSamples": 8,
+      "hostPct": {
+        "n": 8,
+        "mean": 98.737,
+        "p50": 98.94,
+        "p95": 99.13,
+        "p99": 99.13,
+        "max": 99.13
+      },
+      "stealPct": {
+        "n": 8,
+        "mean": 0.091,
+        "p50": 0.12,
+        "p95": 0.127,
+        "p99": 0.129,
+        "max": 0.13
+      },
+      "browserCPU": {
+        "n": 8,
+        "mean": 3.002,
+        "p50": 3.018,
+        "p95": 3.136,
+        "p99": 3.141,
+        "max": 3.142
+      },
+      "browserAnonMiB": {
+        "n": 8,
+        "mean": 1260.162,
+        "p50": 1260.4,
+        "p95": 1272.145,
+        "p99": 1272.509,
+        "max": 1272.6
+      },
+      "appCPU": 0.082,
+      "viewerCPU": 0.661,
+      "viewerAnonMiB": 399.938,
+      "throttledPct": 15.98,
+      "encodersPerSlotMax": 1,
+      "zombieMax": 0,
+      "oomMax": 0
+    },
+    "static": {
+      "samples": 3,
+      "durationSeconds": 18.0,
+      "frames": 170,
+      "fps": {
+        "n": 3,
+        "mean": 3.148,
+        "p50": 3.277,
+        "p95": 3.277,
+        "p99": 3.277,
+        "max": 3.277
+      },
+      "mbit": {
+        "n": 3,
+        "mean": 0.15,
+        "p50": 0.167,
+        "p95": 0.171,
+        "p99": 0.171,
+        "max": 0.171
+      },
+      "sizes": [
+        "1280x714",
+        "1440x804"
+      ],
+      "inputs": {
+        "n": 72,
+        "mean": 150.371,
+        "p50": 140.7,
+        "p95": 249.28,
+        "p99": 400.242,
+        "max": 471.1
+      },
+      "probeFailures": 0,
+      "lostPackets": 0,
+      "jpegFrames": 0,
+      "dropped": 0,
+      "freezes": 12,
+      "maxDrawGapMs": 733.6,
+      "maxBufferedBytes": 0,
+      "rttMs": {
+        "n": 3,
+        "mean": 1,
+        "p50": 1.0,
+        "p95": 1.0,
+        "p99": 1.0,
+        "max": 1
+      },
+      "jitterMs": {
+        "n": 3,
+        "mean": 10.333,
+        "p50": 11.0,
+        "p95": 11.0,
+        "p99": 11.0,
+        "max": 11
+      },
+      "jitterBufferMs": {
+        "n": 3,
+        "mean": 33.533,
+        "p50": 30.858,
+        "p95": 45.618,
+        "p99": 46.93,
+        "max": 47.258
+      },
+      "decodeMs": {
+        "n": 3,
+        "mean": 1.581,
+        "p50": 1.748,
+        "p95": 1.764,
+        "p99": 1.766,
+        "max": 1.766
+      },
+      "typingActions": 0,
+      "typingMismatches": 0,
+      "hostSamples": 8,
+      "hostPct": {
+        "n": 8,
+        "mean": 27.355,
+        "p50": 25.38,
+        "p95": 32.826,
+        "p99": 33.061,
+        "max": 33.12
+      },
+      "stealPct": {
+        "n": 8,
+        "mean": 0.676,
+        "p50": 0.57,
+        "p95": 1.163,
+        "p99": 1.337,
+        "max": 1.38
+      },
+      "browserCPU": {
+        "n": 8,
+        "mean": 0.493,
+        "p50": 0.515,
+        "p95": 0.565,
+        "p99": 0.565,
+        "max": 0.565
+      },
+      "browserAnonMiB": {
+        "n": 8,
+        "mean": 1284.338,
+        "p50": 1282.2,
+        "p95": 1292.29,
+        "p99": 1292.458,
+        "max": 1292.5
+      },
+      "appCPU": 0.067,
+      "viewerCPU": 0.333,
+      "viewerAnonMiB": 374.337,
+      "throttledPct": 1.46,
+      "encodersPerSlotMax": 1,
+      "zombieMax": 0,
+      "oomMax": 0
+    }
+  },
+  "after3": {
+    "status": "ok",
+    "wallMs": 37381,
+    "reconnectMs": {
+      "n": 3,
+      "p50": 738.258,
+      "p95": 808.787,
+      "p99": 815.056,
+      "mean": 750.983,
+      "max": 816.623
+    },
+    "all": {
+      "samples": 6,
+      "durationSeconds": 37.4,
+      "frames": 904,
+      "fps": {
+        "n": 6,
+        "mean": 8.369,
+        "p50": 8.335,
+        "p95": 13.481,
+        "p99": 13.492,
+        "max": 13.495
+      },
+      "mbit": {
+        "n": 6,
+        "mean": 0.508,
+        "p50": 0.504,
+        "p95": 0.855,
+        "p99": 0.861,
+        "max": 0.862
+      },
+      "sizes": [
+        "1280x714",
+        "1440x804"
+      ],
+      "inputs": {
+        "n": 144,
+        "mean": 189.946,
+        "p50": 146.25,
+        "p95": 447.75,
+        "p99": 607.743,
+        "max": 880.1
+      },
+      "probeFailures": 0,
+      "lostPackets": 0,
+      "jpegFrames": 0,
+      "dropped": 0,
+      "freezes": 12,
+      "maxDrawGapMs": 521.6,
+      "maxBufferedBytes": 275,
+      "rttMs": {
+        "n": 6,
+        "mean": 1.167,
+        "p50": 1.0,
+        "p95": 1.75,
+        "p99": 1.95,
+        "max": 2
+      },
+      "jitterMs": {
+        "n": 6,
+        "mean": 11,
+        "p50": 10.0,
+        "p95": 17.0,
+        "p99": 17.8,
+        "max": 18
+      },
+      "jitterBufferMs": {
+        "n": 6,
+        "mean": 1.023,
+        "p50": 1.247,
+        "p95": 1.526,
+        "p99": 1.579,
+        "max": 1.592
+      },
+      "decodeMs": {
+        "n": 6,
+        "mean": 2.674,
+        "p50": 2.675,
+        "p95": 3.594,
+        "p99": 3.719,
+        "max": 3.75
+      },
+      "typingActions": 0,
+      "typingMismatches": 0,
+      "hostSamples": 18,
+      "hostPct": {
+        "n": 18,
+        "mean": 65.496,
+        "p50": 83.96,
+        "p95": 99.537,
+        "p99": 99.707,
+        "max": 99.75
+      },
+      "stealPct": {
+        "n": 18,
+        "mean": 0.389,
+        "p50": 0.255,
+        "p95": 0.937,
+        "p99": 1.195,
+        "max": 1.26
+      },
+      "browserCPU": {
+        "n": 18,
+        "mean": 1.77,
+        "p50": 2.151,
+        "p95": 3.106,
+        "p99": 3.114,
+        "max": 3.116
+      },
+      "browserAnonMiB": {
+        "n": 18,
+        "mean": 1239.972,
+        "p50": 1248.55,
+        "p95": 1257.115,
+        "p99": 1257.183,
+        "max": 1257.2
+      },
+      "appCPU": 0.09,
+      "viewerCPU": 0.532,
+      "viewerAnonMiB": 379.711,
+      "throttledPct": 6.93,
+      "encodersPerSlotMax": 1,
+      "zombieMax": 0,
+      "oomMax": 0
+    },
+    "animated": {
+      "samples": 3,
+      "durationSeconds": 18.0,
+      "frames": 722,
+      "fps": {
+        "n": 3,
+        "mean": 13.368,
+        "p50": 13.439,
+        "p95": 13.489,
+        "p99": 13.494,
+        "max": 13.495
+      },
+      "mbit": {
+        "n": 3,
+        "mean": 0.829,
+        "p50": 0.834,
+        "p95": 0.859,
+        "p99": 0.861,
+        "max": 0.862
+      },
+      "sizes": [
+        "1280x714"
+      ],
+      "inputs": {
+        "n": 72,
+        "mean": 283.25,
+        "p50": 245.55,
+        "p95": 555.55,
+        "p99": 689.749,
+        "max": 880.1
+      },
+      "probeFailures": 0,
+      "lostPackets": 0,
+      "jpegFrames": 0,
+      "dropped": 0,
+      "freezes": 0,
+      "maxDrawGapMs": 313.8,
+      "maxBufferedBytes": 275,
+      "rttMs": {
+        "n": 3,
+        "mean": 1.333,
+        "p50": 1.0,
+        "p95": 1.9,
+        "p99": 1.98,
+        "max": 2
+      },
+      "jitterMs": {
+        "n": 3,
+        "mean": 14.667,
+        "p50": 14.0,
+        "p95": 17.6,
+        "p99": 17.92,
+        "max": 18
+      },
+      "jitterBufferMs": {
+        "n": 3,
+        "mean": 1.403,
+        "p50": 1.329,
+        "p95": 1.566,
+        "p99": 1.587,
+        "max": 1.592
+      },
+      "decodeMs": {
+        "n": 3,
+        "mean": 3.318,
+        "p50": 3.125,
+        "p95": 3.688,
+        "p99": 3.737,
+        "max": 3.75
+      },
+      "typingActions": 0,
+      "typingMismatches": 0,
+      "hostSamples": 8,
+      "hostPct": {
+        "n": 8,
+        "mean": 99.312,
+        "p50": 99.38,
+        "p95": 99.662,
+        "p99": 99.733,
+        "max": 99.75
+      },
+      "stealPct": {
+        "n": 8,
+        "mean": 0.091,
+        "p50": 0.12,
+        "p95": 0.127,
+        "p99": 0.129,
+        "max": 0.13
+      },
+      "browserCPU": {
+        "n": 8,
+        "mean": 2.902,
+        "p50": 2.875,
+        "p95": 3.112,
+        "p99": 3.115,
+        "max": 3.116
+      },
+      "browserAnonMiB": {
+        "n": 8,
+        "mean": 1223.013,
+        "p50": 1225.55,
+        "p95": 1239.335,
+        "p99": 1242.667,
+        "max": 1243.5
+      },
+      "appCPU": 0.105,
+      "viewerCPU": 0.71,
+      "viewerAnonMiB": 393.85,
+      "throttledPct": 12.22,
+      "encodersPerSlotMax": 1,
+      "zombieMax": 0,
+      "oomMax": 0
+    },
+    "static": {
+      "samples": 3,
+      "durationSeconds": 18.0,
+      "frames": 182,
+      "fps": {
+        "n": 3,
+        "mean": 3.37,
+        "p50": 3.333,
+        "p95": 3.483,
+        "p99": 3.497,
+        "max": 3.5
+      },
+      "mbit": {
+        "n": 3,
+        "mean": 0.188,
+        "p50": 0.189,
+        "p95": 0.213,
+        "p99": 0.215,
+        "max": 0.216
+      },
+      "sizes": [
+        "1440x804"
+      ],
+      "inputs": {
+        "n": 72,
+        "mean": 96.642,
+        "p50": 97.2,
+        "p95": 136.325,
+        "p99": 152.958,
+        "max": 160.2
+      },
+      "probeFailures": 0,
+      "lostPackets": 0,
+      "jpegFrames": 0,
+      "dropped": 0,
+      "freezes": 12,
+      "maxDrawGapMs": 521.6,
+      "maxBufferedBytes": 0,
+      "rttMs": {
+        "n": 3,
+        "mean": 1,
+        "p50": 1.0,
+        "p95": 1.0,
+        "p99": 1.0,
+        "max": 1
+      },
+      "jitterMs": {
+        "n": 3,
+        "mean": 7.333,
+        "p50": 8.0,
+        "p95": 8.0,
+        "p99": 8.0,
+        "max": 8
+      },
+      "jitterBufferMs": {
+        "n": 3,
+        "mean": 0.643,
+        "p50": 0.369,
+        "p95": 1.121,
+        "p99": 1.188,
+        "max": 1.205
+      },
+      "decodeMs": {
+        "n": 3,
+        "mean": 2.03,
+        "p50": 2.133,
+        "p95": 2.257,
+        "p99": 2.268,
+        "max": 2.271
+      },
+      "typingActions": 0,
+      "typingMismatches": 0,
+      "hostSamples": 8,
+      "hostPct": {
+        "n": 8,
+        "mean": 26.953,
+        "p50": 25.69,
+        "p95": 36.918,
+        "p99": 38.736,
+        "max": 39.19
+      },
+      "stealPct": {
+        "n": 8,
+        "mean": 0.723,
+        "p50": 0.63,
+        "p95": 1.127,
+        "p99": 1.233,
+        "max": 1.26
+      },
+      "browserCPU": {
+        "n": 8,
+        "mean": 0.481,
+        "p50": 0.431,
+        "p95": 0.685,
+        "p99": 0.729,
+        "max": 0.74
+      },
+      "browserAnonMiB": {
+        "n": 8,
+        "mean": 1253.55,
+        "p50": 1254.25,
+        "p95": 1257.165,
+        "p99": 1257.193,
+        "max": 1257.2
+      },
+      "appCPU": 0.07,
+      "viewerCPU": 0.311,
+      "viewerAnonMiB": 367.525,
+      "throttledPct": 0.63,
+      "encodersPerSlotMax": 1,
+      "zombieMax": 0,
+      "oomMax": 0
+    }
+  }
+}
