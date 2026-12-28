@@ -181,6 +181,7 @@ services:
       BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
     volumes:
       - browser-profile-1:/profile
+      - ./deploy/docker/remote-display.json:/etc/opt/chrome/policies/managed/remote-display.json:ro
     networks:
       - ctl-1
       - egress-1
@@ -250,6 +251,7 @@ services:
       BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
     volumes:
       - browser-profile-2:/profile
+      - ./deploy/docker/remote-display.json:/etc/opt/chrome/policies/managed/remote-display.json:ro
     networks:
       - ctl-2
       - egress-2
@@ -319,6 +321,7 @@ services:
       BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
     volumes:
       - browser-profile-3:/profile
+      - ./deploy/docker/remote-display.json:/etc/opt/chrome/policies/managed/remote-display.json:ro
     networks:
       - ctl-3
       - egress-3
@@ -388,6 +391,7 @@ services:
       BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
     volumes:
       - browser-profile-4:/profile
+      - ./deploy/docker/remote-display.json:/etc/opt/chrome/policies/managed/remote-display.json:ro
     networks:
       - ctl-4
       - egress-4
@@ -457,6 +461,7 @@ services:
       BROWSER_TIMEZONE: ${BROWSER_TIMEZONE:-}
     volumes:
       - browser-profile-5:/profile
+      - ./deploy/docker/remote-display.json:/etc/opt/chrome/policies/managed/remote-display.json:ro
     networks:
       - ctl-5
       - egress-5

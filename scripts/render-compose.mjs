@@ -79,6 +79,7 @@ const browserServices = slotIds
       BROWSER_TIMEZONE: \${BROWSER_TIMEZONE:-}
     volumes:
       - browser-profile-${number}:/profile
+      - ./deploy/docker/remote-display.json:/etc/opt/chrome/policies/managed/remote-display.json:ro
     networks:
       - ctl-${number}
       - egress-${number}

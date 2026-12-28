@@ -106,6 +106,7 @@ services:
       BROWSER_TIMEZONE: ""
     volumes:
       - e2e-profile:/profile
+      - ./deploy/docker/remote-display.json:/etc/opt/chrome/policies/managed/remote-display.json:ro
     networks:
       - ctl-1
       - egress-1
