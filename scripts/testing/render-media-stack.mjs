@@ -43,5 +43,4 @@ const rest = source.slice(last)
     indices.map(i => "  e2e-profile-" + i + ": {}\n").join(""));
 process.stdout.write((app + agents.join("") + rest)
   .replaceAll(":e2e\n", ":rtc-test\n")
-  .replace("remote-browser-egress:rtc-test", "remote-browser-egress:local")
   .replaceAll("BROWSER_ENGINE:-chromium", "BROWSER_ENGINE:-chrome-headed"));

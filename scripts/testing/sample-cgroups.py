@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 prefix, duration = sys.argv[1], int(sys.argv[2])
-assert prefix in ('rb-media-test', 'remote-browser')
+assert prefix in ('rb-media-test', 'remote-browser', 'rb-v2-viewer')
 def totals():
     numbers = list(map(int, Path('/proc/stat').read_text().splitlines()[0].split()[1:9]))
     return sum(numbers), numbers[3]+numbers[4], numbers[7]
@@ -13,9 +13,11 @@ def counters(file):
     return {k:int(v) for k,v in (line.split() for line in file.read_text().splitlines())}
 
 def paths():
-    ids = subprocess.check_output(['docker','ps','--no-trunc','--filter','name=^/'+prefix+'-',
+    suffix = '$' if prefix == 'rb-v2-viewer' else '-'
+    ids = subprocess.check_output(['docker','ps','--no-trunc','--filter','name=^/'+prefix+suffix,
         '--format','{{.Names}} {{.ID}}'],text=True)
-    return {name[len(prefix)+1:-2]:Path('/sys/fs/cgroup/system.slice/docker-'+cid+'.scope')
+    return {('viewer' if name == 'rb-v2-viewer' else name[len(prefix)+1:-2]):
+            Path('/sys/fs/cgroup/system.slice/docker-'+cid+'.scope')
         for name,cid in (line.split() for line in ids.splitlines())}
 
 end = time.monotonic() + duration
@@ -23,9 +25,10 @@ last = {}
 first = True
 before = totals()
 while time.monotonic() < end:
-    if first or any(not p.exists() for p in groups.values()):
+    if first or not groups or time.monotonic() >= refresh or any(not p.exists() for p in groups.values()):
         groups = paths()
         first = False
+        refresh = time.monotonic()+15
     record={'at':datetime.now(timezone.utc).isoformat(),'groups':{}}
     now=time.monotonic()
     t=totals()

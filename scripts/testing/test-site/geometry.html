@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>rb-geometry</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #e6194b }
+  iframe, textarea, input, button, div { position: fixed; box-sizing: border-box; border: 0 }
+  iframe { left: 10%; top: 10%; width: 30%; height: 30%; background: white }
+  textarea { left: 55%; top: 10%; width: 35%; height: 30% }
+  div { left: 10%; top: 50%; width: 80%; height: 10%; background: #536cd1; touch-action: none }
+  input { left: 10%; top: 70%; width: 30%; height: 20% }
+  button { left: 55%; top: 70%; width: 35%; height: 20% }
+</style>
+<iframe srcdoc="<body style='margin:0'>Frame</body>"></iframe>
+<textarea></textarea>
+<div></div>
+<input type="file">
+<button>Open</button>
+<script>
+  const report = value => document.title = "geo-" + value;
+  const frame = document.querySelector("iframe");
+  frame.onload = () => {
+    frame.contentWindow.onclick = e => {
+      const x = e.clientX / frame.clientWidth, y = e.clientY / frame.clientHeight;
+      report(Math.abs(x - .5) < .035 && Math.abs(y - .5) < .035 ? "iframe" : "miss");
+    };
+  };
+  document.querySelector("textarea").oninput = e => {
+    if (e.target.value === "Проверка 42") report("paste");
+  };
+  const bar = document.querySelector("div");
+  let start;
+  bar.onpointerdown = e => { start = e.clientX; bar.setPointerCapture(e.pointerId); };
+  bar.onpointerup = e => {
+    if (Math.abs((e.clientX - start) / innerWidth - .6) < .03) report("drag");
+  };
+  bar.onwheel = e => { if (e.deltaY > 0) report("wheel"); };
+  document.querySelector("input").onchange = async e => {
+    if (await e.target.files[0]?.text() === "fixture-upload") report("uploaded");
+  };
+  document.querySelector("button").onclick = () => {
+    window.open("/geometry.html?popup", "_blank", "popup,width=780,height=560");
+  };
+  document.body.onclick = e => {
+    if (e.target !== document.body && e.target !== document.documentElement) return;
+    if (Math.abs(e.clientX / innerWidth - .95) < .012 && Math.abs(e.clientY / innerHeight - .95) < .012) {
+      report("corner");
+    }
+  };
+  document.documentElement.style.height = document.body.style.height = "100%";
+  if (location.search === "?popup") {
+    document.body.style.background = "#3cb44b";
+    report("popup");
+  }
+</script>

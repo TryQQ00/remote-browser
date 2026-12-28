@@ -32,6 +32,35 @@ clean() {
   if [[ $(pid_for "$viewer") == "$vp" ]]; then nsenter -t "$vp" -n tc qdisc del dev "$vd" root 2>/dev/null || true; fi
 }
 trap clean EXIT
+if [[ ${1:-} == outage ]]; then
+  for scenario in restart fallback; do
+    log=$(mktemp)
+    docker exec -e LOAD_USERS=1 -e LOAD_PHASE_SECONDS=3 -e LOAD_OUT="test-results/outage-$scenario" \
+      -e LOAD_DEBUG=1 -e LOAD_PHASES=read -e LOAD_OUTAGE="$scenario" -e LOAD_RECONNECT=0 \
+      "$viewer" node scripts/testing/viewer.mjs >"$log" 2>&1 &
+    job=$!
+    for _ in {1..600}; do
+      if grep -q '"event":"outage_ready"' "$log"; then break; fi
+      kill -0 "$job" 2>/dev/null || break
+      sleep 0.1
+    done
+    grep -q '"event":"outage_ready"' "$log" || { tail -3 "$log"; exit 1; }
+    test "$(pid_for "$app")" == "$ap"
+    # Only the test bridge's video datagrams are lost. Keep control TCP
+    # working so the client can signal a single ICE restart and fallback.
+    nsenter -t "$ap" -n tc qdisc replace dev "$ad" root handle 1: prio bands 3 \
+      priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+    nsenter -t "$ap" -n tc qdisc add dev "$ad" parent 1:3 handle 30: netem loss 100%
+    nsenter -t "$ap" -n tc filter add dev "$ad" parent 1: protocol ip prio 1 u32 \
+      match ip protocol 17 0xff match ip dst "$vi"/32 flowid 1:3
+    if [[ $scenario == restart ]]; then sleep 5.5; else sleep 15; fi
+    clean
+    wait "$job" || echo "$scenario check failed"
+    grep -E '"event":"(outage_recovered|failure)"' "$log" || true
+    unlink "$log"
+  done
+  exit
+fi
 for spec in 30:0 80:0 150:0 30:0.5 30:1 30:3 30:limited; do
   delay=$((${spec%:*}/2))
   name=net-${spec/:/-}

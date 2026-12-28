@@ -11,6 +11,7 @@ apps/**/vite.config.js
 apps/**/vite.config.d.ts
 playwright-report/
 test-results/
+/media-test.yml
 deploy/.env
 backups/
 deploy/certs/

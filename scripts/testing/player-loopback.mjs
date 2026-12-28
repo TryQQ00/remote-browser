@@ -87,6 +87,7 @@ async function exercise({ mobile, rtc }) {
           const sender = window.sender;
           const stream = canvas.captureStream(20);
           const tx = sender.addTransceiver(stream.getVideoTracks()[0], { direction: "sendonly", streams: [stream] });
+          window.resumeTrack = () => tx.sender.replaceTrack(stream.getVideoTracks()[0]);
           const codecs = RTCRtpSender.getCapabilities("video").codecs.filter(c => c.mimeType === "video/H264");
           if (!codecs.length) throw new Error("H.264 unavailable. Run with CHROME_CHANNEL=chrome.");
           tx.setCodecPreferences(codecs);
@@ -96,6 +97,14 @@ async function exercise({ mobile, rtc }) {
           const offer = await sender.createOffer();
           await sender.setLocalDescription(offer);
           await window.toViewer({ type: "rtc.offer", sdp: offer.sdp });
+        });
+      } else if (msg.type === "rtc.restart" && rtc) {
+        await page.evaluate(async () => {
+          const offer = await window.sender.createOffer({ iceRestart: true });
+          await window.sender.setLocalDescription(offer);
+          await window.toViewer({ type: "rtc.offer", sdp: offer.sdp });
+          await window.resumeTrack();
+          window.restarts = (window.restarts || 0) + 1;
         });
       } else if (msg.type === "rtc.answer") {
         await page.evaluate(sdp => window.sender.setRemoteDescription({ type: "answer", sdp }), msg.sdp);
@@ -135,6 +144,16 @@ async function exercise({ mobile, rtc }) {
     assert.equal(media.width, 640);
     assert.ok(media.framesDecoded > 0);
     assert.equal(await page.evaluate(() => window.__rbLatency.snapshot().frames), 0);
+    if (!mobile && process.env.TEST_ICE_RESTART === "1") {
+      await page.evaluate(() => window.sender.getSenders()[0].replaceTrack(null));
+      await page.waitForFunction(() => window.restarts === 1);
+      await target.waitFor();
+      const restored = await page.evaluate(() => window.__rbLatency.mediaSample());
+      assert.equal(restored.codec, "video/H264");
+      assert.ok(restored.framesDecoded > media.framesDecoded);
+      assert.equal(await page.evaluate(() => window.__rbLatency.snapshot().frames), 0);
+      console.log("PASS loopback video interruption and ICE restart");
+    }
   }
   if (mobile) await target.tap();
   else await target.click();

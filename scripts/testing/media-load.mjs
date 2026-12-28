@@ -17,6 +17,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium, request } from "playwright";
 import { DEFAULTS, PALETTE, PAGE_TITLES } from "./latency/constants.mjs";
+import { checkGeometry } from "./check-geometry.mjs";
 
 const env = process.env;
 const base = env.E2E_BASE_URL ?? DEFAULTS.baseUrl;
@@ -32,6 +33,7 @@ const rtc = transport === "webrtc";
 const ice = env.LOAD_ICE || "any";
 const channel = env.E2E_BROWSER_CHANNEL || env.CHROME_CHANNEL;
 const screenshots = env.LOAD_SCREENSHOTS === "1";
+const outage = env.LOAD_OUTAGE;
 const probeGap = Number(env.LOAD_PROBE_MS ?? DEFAULTS.probeIntervalMs);
 const modes = ["read", "typing", "scroll", "reply", "animated", "mixed"];
 const phases = (env.LOAD_PHASES || modes.join(",")).split(",").map(s => s.trim());
@@ -76,6 +78,8 @@ function validate() {
     phaseMs <= 3600000 && durationMs >= 0 && probeGap >= 50, "invalid_duration");
   check(["webrtc", "websocket"].includes(transport) && (!forceFallback || !rtc), "invalid_transport");
   check(["direct", "relay", "any"].includes(ice) && (rtc || ice === "any"), "invalid_ice");
+  if (outage) check(env.LOAD_EDGE && rtc && count === 1 && ["restart", "fallback"].includes(outage),
+    "isolated_receiver_required");
 }
 
 async function api(client, method, route, data, csrf) {
@@ -111,9 +115,15 @@ async function login(client, username, temp, final, fresh = false) {
 // numeric counters, never arbitrary tab content, ICE addresses or SDP.
 function observe() {
   const state = window.__rbLoad = {
-    ready: 0, jpeg: 0, fallback: 0, configured: 0, current: "", progress: 0, viewport: null,
+    ready: 0, jpeg: 0, fallback: 0, configured: 0, restarts: 0, current: "", progress: 0, viewport: null,
   };
   window.WebSocket = class extends window.WebSocket {
+    send(payload) {
+      if (typeof payload === "string" && payload.includes('"rtc.restart"') &&
+          JSON.parse(payload).type === "rtc.restart") state.restarts++;
+      super.send(payload);
+    }
+
     constructor(...args) {
       super(...args);
       this.addEventListener("message", event => {
@@ -207,6 +217,12 @@ async function online(worker, previousReady = 0) {
     return window.__rbLoad.ready > previousReady && screen?.state === "playing" &&
       screen.transport === transport && document.querySelector(".conn-pill.connected") !== null;
   }, { previousReady, transport }, { timeout: 60_000, polling: 50 });
+  // The first presentation and the first populated inbound-rtp report
+  // need not be delivered in the same task. Count the wait as reconnect time.
+  if (rtc) await page.waitForFunction(async () => {
+    const r = await window.__rbLatency.mediaSample();
+    return r.framesDecoded > 0 && r.codec === "video/H264";
+  }, null, { timeout: 5_000, polling: 50 });
   const sample = await page.evaluate(() => window.__rbLatency.mediaSample());
   if (env.LOAD_DEBUG === "1") emit("path", { local: sample.localType, remote: sample.remoteType,
     protocol: sample.relayProtocol, policy: sample.icePolicy });
@@ -412,12 +428,17 @@ async function measure(w, phase, seq, deadline) {
     ? after[prop] - before[prop] : null;
   const received = rtc ? delta("framesReceived") : data.jpegCount;
   const bytes = rtc ? delta("bytesReceived") : data.jpegBytes;
+  const perFrame = (duration, count) => delta(count) && delta(duration) !== null
+    ? round(delta(duration) * 1000 / delta(count)) : null;
   const row = {
     started, seq, phase, mode, worker: id, slot: w.slot, transport, quality, device,
     elapsedMs: round(elapsed), codec: after.codec || "JPEG",
     logical: data.viewport, width: rtc ? after.width : data.width, height: rtc ? after.height : data.height,
     localIce: after.localType, remoteIce: after.remoteType, relayProtocol: after.relayProtocol, icePolicy: after.icePolicy,
     rttMs: round(after.roundTripTime * 1000), jitterMs: round(after.jitter * 1000),
+    playoutExtension: after.immediatePlayout,
+    jitterBufferMs: perFrame("jitterBufferDelay", "jitterBufferEmittedCount"),
+    decodeMs: perFrame("totalDecodeTime", "framesDecoded"),
     lostPackets: delta("packetsLost"), dropped: delta("framesDropped"), freezes: delta("freezeCount"),
     bufferedMaxBytes: data.buffered, maxDrawGapMs: round(data.maxDrawGap),
     received, drawn: data.nDraws, bytes, jpegFrames: data.jpegCount, jpegTotal: data.jpegTotal,
@@ -469,6 +490,38 @@ async function reconnect(w) {
   emit("reconnect", { worker: w.id, slot: w.slot, reconnectMs: w.reconnectMs });
 }
 
+// run-netem.sh drops only the test app's UDP replies to this receiver.
+// Check the original tab and the same control socket after real packet loss.
+async function checkOutage(w, admin) {
+  const { page } = w;
+  const before = await page.evaluate(() => window.__rbLoad.ready);
+  const start = Date.now();
+  emit("outage_ready", { outage });
+  await page.waitForFunction(() => window.__rbLoad.restarts, null, { timeout: 14_000 });
+  const restartMs = Date.now() - start;
+  const expected = outage === "restart" ? "webrtc" : "websocket";
+  await page.waitForFunction(expected => {
+    const screen = document.querySelector(".browser-screen").dataset;
+    return screen.state === "playing" && screen.transport === expected;
+  }, expected, { timeout: 20_000 });
+  const restoredMs = Date.now() - start;
+  const sample = await page.evaluate(() => window.__rbLatency.mediaSample());
+  await sleep(2200);
+  await verifyFixture(w);
+  await verifyConnections(admin);
+  const state = await page.evaluate(async () => {
+    const { ready, restarts, jpeg, fallback } = window.__rbLoad;
+    return { ready, restarts, jpeg, fallback, current: await window.__rbLatency.mediaSample() };
+  });
+  const { restarts } = state;
+  check(state.ready === before && restarts === 1 && state.current.transport === expected, "outage_session_changed");
+  if (outage === "restart") {
+    checkMedia(state.current);
+    check(!state.jpeg && !state.fallback && state.current.framesDecoded > sample.framesDecoded, "restart_failed");
+  } else check(state.jpeg > 0 && state.fallback, "no_jpeg_after_timeout");
+  emit("outage_recovered", { outage, restartMs, restoredMs, restarts, jpeg: state.jpeg });
+}
+
 async function main() {
   validate();
   mkdirSync(out, { recursive: true });
@@ -510,10 +563,20 @@ async function main() {
       await Promise.all(workers.map(w => measure(w, phase, seq, now + phaseMs)));
       end = Date.now();
     } while (durationMs ? end - start < durationMs : seq < phases.length);
+    if (outage) {
+      stage = "outage";
+      await checkOutage(workers[0], admin);
+    }
     stage = "reconnect";
     if (env.LOAD_RECONNECT !== "0") {
       await Promise.all(workers.map(reconnect));
       await verifyConnections(admin);
+    }
+    if (env.LOAD_GEOMETRY === "1") {
+      stage = "geometry";
+      await checkGeometry(workers[0].page, transport, device === "phone", emit);
+      await verifyConnections(admin);
+      checkMedia(await workers[0].page.evaluate(() => window.__rbLatency.mediaSample()));
     }
     const totals = summarize(rows);
     check(!totals.probeFailures && !totals.inputMismatches && !totals.inactive, "workload_incomplete");
@@ -521,6 +584,27 @@ async function main() {
   } catch (error) {
     failed = { stage, reason: error.safeCode || (error.name === "TimeoutError" ? "timeout" : "test_failed") };
     emit("failure", failed);
+    if (env.LOAD_DEBUG === "1") {
+      // Only numeric state and whitelisted fixture flags. Never log the
+      // Playwright exception message, URLs, session identifiers or SDP.
+      for (const w of workers) {
+        const debug = await w.page?.evaluate(() => {
+          const s = window.__rbLoad;
+          if (!s) return null;
+          const video = document.querySelector(".browser-video");
+          const active = document.querySelector(".tab.active .tab-title")?.textContent;
+          return {
+            viewport: s.viewport, size: [video?.videoWidth, video?.videoHeight],
+            red: s.marker([230,25,75]), green: s.marker([60,180,75]),
+            popup: active === "geo-popup", upload: active === "geo-uploaded",
+            read: !!s.current?.startsWith("rb-workload-read-"),
+            initial: window.__rbLatency?.snapshot().initialSeen,
+            jpeg: s.jpeg, fallbacks: s.fallback, restarts: s.restarts, ready: s.ready,
+          };
+        }).catch(() => null);
+        if (debug) emit("fixture_state", { worker: w.id, ...debug });
+      }
+    }
   } finally {
     await Promise.all(workers.map(async w => {
       await api(w.context.request, "POST", "auth/logout", undefined, w.csrf).catch(() => {

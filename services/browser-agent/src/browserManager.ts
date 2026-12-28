@@ -1133,7 +1133,10 @@ export class BrowserManager {
     } else {
       this.scheduleEmitTabs();
     }
-    void this.refreshTabsMetadata();
+    // A popup can have its final title before the first polling interval.
+    // Update and notify together, otherwise the next poll sees no change
+    // and the UI keeps the initial empty title while showing the new window.
+    void this.pollTabTitles();
     this.schedulePersistTabs();
     return tab;
   }

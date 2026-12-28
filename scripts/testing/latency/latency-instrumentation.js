@@ -379,6 +379,11 @@
       bytesReceived: video.bytesReceived,
       framesReceived: video.framesReceived,
       framesDecoded: video.framesDecoded,
+      jitterBufferDelay: video.jitterBufferDelay,
+      jitterBufferEmittedCount: video.jitterBufferEmittedCount,
+      totalDecodeTime: video.totalDecodeTime,
+      immediatePlayout: !!latestPeer.remoteDescription?.sdp.includes("rtp-hdrext/playout-delay") &&
+        !!latestPeer.localDescription?.sdp.includes("rtp-hdrext/playout-delay"),
       framesDropped: video.framesDropped,
       freezeCount: video.freezeCount,
       packetsLost: video.packetsLost,
