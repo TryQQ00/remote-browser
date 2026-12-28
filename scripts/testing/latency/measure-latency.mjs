@@ -7,7 +7,7 @@
  *   1. logs in as admin, creates a temporary employee and prepares a workspace;
  *   2. opens the preparation workspace, navigates the remote browser to
  *      page.test/latency.html, hands the slot over and logs in as the employee;
- *   3. instruments the local workspace page (WebSocket + canvas drawImage +
+ *   3. instruments the local workspace page (WebSocket + canvas/video frames +
  *      bufferedAmount + ping/pong) and measures the animated and static page;
  *   4. reads container CPU/RAM (cgroup v2 + docker stats) and, when the commit
  *      exposes it, the server frame-pump statistics via /api/admin/connections;
@@ -249,7 +249,7 @@ async function loginAndPreparePassword(api, baseUrl, username, tempPassword, fin
 
 async function waitForOnline(page, timeout = 90_000) {
   await page.waitForFunction(
-    () => document.querySelector(".conn-text")?.textContent?.trim() === "Онлайн",
+    () => document.querySelector(".conn-pill.connected") !== null,
     undefined,
     { timeout },
   );
@@ -284,8 +284,7 @@ async function waitForTabsTitle(page, expected, timeoutMs = 20_000) {
 async function pageDiagnostics(page) {
   try {
     return await page.evaluate(() => ({
-      url: location.href,
-      title: document.title,
+      path: location.pathname,
       conn: document.querySelector(".conn-text")?.textContent?.trim() ?? null,
       activeElement: document.activeElement?.className || document.activeElement?.tagName || null,
       hasInstrumentation: !!window.__rbLatency,
@@ -324,7 +323,7 @@ async function assertInstrumentation(page, label) {
 
 async function waitForStreaming(page, minFrames, timeoutMs = 15_000) {
   await page.waitForFunction(
-    (minimum) => (window.__rbLatency?.snapshot?.().frames ?? 0) >= minimum,
+    (minimum) => (window.__rbLatency?.snapshot?.().draws ?? 0) >= minimum,
     minFrames,
     { timeout: timeoutMs, polling: 50 },
   );
@@ -355,7 +354,7 @@ async function focusKeyboardCapture(page) {
   });
   if (direct.focused) return { method: "direct-focus", ...direct };
 
-  const canvas = page.locator("canvas.browser-canvas");
+  const canvas = page.locator(".browser-screen, canvas.browser-canvas:only-child").first();
   try {
     await canvas.click({ position: { x: 8, y: 8 }, force: true, timeout: 5000 });
   } catch {
@@ -625,7 +624,7 @@ function summarizePings(raw) {
   };
 }
 
-function computePhaseMetrics(recording, t0, t1) {
+function computePhaseMetrics(recording, t0, t1, before, after) {
   const durationMs = Math.max(0, t1 - t0);
   const seconds = durationMs / 1000;
   const frames = recording.frames.filter((frame) => frame.t >= t0 && frame.t <= t1);
@@ -638,7 +637,9 @@ function computePhaseMetrics(recording, t0, t1) {
   const drawTimes = draws.map((draw) => draw.t);
   const drawIntervals = drawTimes.slice(1).map((time, index) => time - drawTimes[index]);
   const bytes = frames.map((frame) => frame.bytes);
-  const totalBytes = bytes.reduce((total, value) => total + value, 0);
+  const rtc = before.transport === "webrtc";
+  const totalBytes = rtc ? after.bytesReceived - before.bytesReceived : bytes.reduce((total, value) => total + value, 0);
+  const delivered = rtc ? after.framesReceived - before.framesReceived : frames.length;
 
   const outgoingByType = {};
   for (const send of sends) {
@@ -649,15 +650,17 @@ function computePhaseMetrics(recording, t0, t1) {
   const sendBufferedValues = sends.flatMap((send) => [send.bufferedBefore, send.bufferedAfter]).filter((value) => typeof value === "number");
   const frameOutBuffered = frames.map((frame) => frame.outBuffered).filter((value) => typeof value === "number");
 
-  const deliveredFps = seconds > 0 ? frames.length / seconds : null;
+  const deliveredFps = seconds > 0 ? delivered / seconds : null;
   const drawnFps = seconds > 0 ? draws.length / seconds : null;
   const bytesPerSec = seconds > 0 ? totalBytes / seconds : null;
 
   const byteSummary = summarize(bytes, 2);
   return {
+    transport: before.transport,
+    receiver: rtc ? { before, after } : null,
     window: { t0Ms: round(t0, 3), t1Ms: round(t1, 3), durationMs: round(durationMs, 2) },
     frames: {
-      delivered: frames.length,
+      delivered,
       drawn: draws.length,
       deliveredFps: round(deliveredFps, 2),
       drawnFps: round(drawnFps, 2),
@@ -673,13 +676,15 @@ function computePhaseMetrics(recording, t0, t1) {
       minBytes: byteSummary.min,
       p50Bytes: byteSummary.p50,
       p95Bytes: byteSummary.p95,
-      note: "Binary WebSocket payload length (1-byte frame type prefix + JPEG); excludes WebSocket framing overhead.",
+      note: rtc
+        ? "Inbound video payload from getStats. Individual frame sizes unavailable."
+        : "Binary WebSocket payload length (1-byte frame type prefix + JPEG); excludes WebSocket framing overhead.",
     },
     throughput: {
       bytesPerSec: round(bytesPerSec, 1),
       mibPerSec: bytesPerSec !== null ? round(bytesPerSec / 1048576, 3) : null,
       mbitPerSec: bytesPerSec !== null ? round((bytesPerSec * 8) / 1e6, 3) : null,
-      note: "Payload bytes only; excludes WebSocket framing and TLS/TCP overhead.",
+      note: "Payload bytes only. Transport overhead is excluded.",
     },
     websocket: {
       binaryFrames: frames.length,
@@ -786,7 +791,8 @@ async function runMeasuredPhase({ name, page, opts, adminApi, employeeId, contai
   };
   if (containers) phase.containerStart = await safeCgroupSnapshot(containers);
   phase.frameStatsBefore = await readFrameStats(adminApi, employeeId);
-  const t0 = await page.evaluate(() => performance.now());
+  phase.mediaBefore = await page.evaluate(() => window.__rbLatency.mediaSample());
+  const t0 = phase.mediaBefore.t;
   phase.t0 = t0;
   const dockerPromise = containers
     ? readDockerStats(containers).catch((error) => ({
@@ -801,7 +807,8 @@ async function runMeasuredPhase({ name, page, opts, adminApi, employeeId, contai
   } catch (error) {
     phase.actionError = error && error.message ? error.message : String(error);
   }
-  const t1 = await page.evaluate(() => performance.now());
+  phase.mediaAfter = await page.evaluate(() => window.__rbLatency.mediaSample());
+  const t1 = phase.mediaAfter.t;
   phase.t1 = t1;
   phase.durationMs = t1 - t0;
   phase.dockerStats = await dockerPromise;
@@ -931,7 +938,21 @@ async function runScenario({ page, opts, name, animated, adminApi, employeeId, c
 
   const phaseErrors = [];
   for (const [phaseName, phase] of Object.entries(scenario.phases)) {
-    const metrics = computePhaseMetrics(recording, phase.t0, phase.t1);
+    const metrics = computePhaseMetrics(recording, phase.t0, phase.t1, phase.mediaBefore, phase.mediaAfter);
+    const expected = process.env.LATENCY_EXPECT_TRANSPORT;
+    if (expected && metrics.transport !== expected) {
+      phaseErrors.push(`${phaseName}: expected ${expected}, received ${metrics.transport}`);
+    }
+    if (phase.mediaAfter.transport !== metrics.transport ||
+        recording.draws.some(d => d.t >= phase.t0 && d.t <= phase.t1 && d.transport !== metrics.transport)) {
+      phaseErrors.push(`${phaseName}: transport changed during measurement`);
+    }
+    if (metrics.transport === "webrtc" && (metrics.websocket.binaryFrames > 0 ||
+        !Number.isFinite(metrics.frames.delivered) || metrics.frames.delivered <= 0 ||
+        !Number.isFinite(metrics.frameBytes.totalBytes) || metrics.frameBytes.totalBytes <= 0 ||
+        metrics.frames.drawn <= 0)) {
+      phaseErrors.push(`${phaseName}: WebRTC frames or counters unavailable, or concurrent JPEG detected`);
+    }
     const serverFrameStats = computeFrameStatsDelta(
       phase.frameStatsBefore,
       phase.frameStatsAfter,
@@ -988,6 +1009,8 @@ function buildFinalSummary(result) {
           }
         : null;
     summary.scenarios[name] = {
+      transport: scenario.phases?.probes?.metrics?.transport,
+      receiver: scenario.phases?.probes?.metrics?.receiver,
       probes: {
         total: scenario.probes?.count ?? null,
         done: scenario.probes?.done ?? null,
@@ -1226,11 +1249,11 @@ function baseResult(opts) {
       pageTitle: PAGE_TITLES,
       probeKeys: KEY_ORDER,
       notes: [
-        "input->display = local UI WebSocket send timestamp (performance.now) to the first canvas drawImage() whose centre pixel matches the pressed key's tile colour.",
+        "input->display = local UI WebSocket send timestamp to first matching JPEG drawImage() or video requestVideoFrameCallback(). Both are rendering proxies, not physical display timestamps.",
         "Frames are matched by the centre pixel of a 42vmin solid centre tile; the remote page is fully deterministic and makes no network requests.",
-        "FPS = delivered binary WebSocket frames divided by the phase duration; drawn FPS counts drawImage() calls on the remote-screen canvas.",
+        "Delivered FPS = binary JPEG frames or WebRTC inbound-rtp framesReceived delta per second. Drawn FPS counts canvas draws or video frame callbacks.",
         "Network separation: HTTP RTT (local browser -> app /healthz) and WS ping/pong RTT (local UI -> app relay -> browser agent -> back) are measured separately.",
-        "The static scenario (?anim=0) has no background animation; frames are produced only by keyboard input, so its FPS is input-driven, not idle stream FPS.",
+        "The static scenario (?anim=0) has no background animation. WebRTC may also send idle frames.",
         "Static readiness is forced with the reset key (r): a static page's first paint frame can be dropped by the 70 ms minimum-interval throttle, leaving no further damage to reveal it.",
       ],
     },

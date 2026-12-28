@@ -237,6 +237,16 @@ export function AdminStatusPage() {
                   </dd>
                 </div>
                 <div>
+                  <dt>Лимит подключений</dt>
+                  <dd>
+                    Подключено {status.service.capacity.active} из {status.service.capacity.limit}.
+                    {" "}В резерве {status.service.capacity.reserved}.
+                    {" "}{status.service.capacity.available > 0
+                      ? `Свободно ${status.service.capacity.available}.`
+                      : "Все места временно заняты."}
+                  </dd>
+                </div>
+                <div>
                   <dt>Файлы</dt>
                   <dd>
                     {formatNumber(status.service.files.count)} ·{" "}

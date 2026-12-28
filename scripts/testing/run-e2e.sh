@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-COMPOSE=(docker compose -f docker-compose.e2e.yml)
+COMPOSE=(docker compose -p "rb-e2e-${E2E_RUN_ID:-$$}" -f docker-compose.e2e.yml)
 ADMIN_TEMP_PASSWORD="${E2E_ADMIN_TEMP_PASSWORD:-E2eAdminTemp1!}"
 export E2E_ADMIN_TEMP_PASSWORD="$ADMIN_TEMP_PASSWORD"
 export E2E_BASE_URL="${E2E_BASE_URL:-http://localhost:3100}"
@@ -15,13 +15,12 @@ cleanup() {
     "${COMPOSE[@]}" logs --tail=150 app browser-1 egress-proxy 2>/dev/null || true
   fi
   if [ "${E2E_KEEP_STACK:-0}" != "1" ]; then
-    "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+    "${COMPOSE[@]}" stop >/dev/null 2>&1 || true
   fi
   exit "$status"
 }
 trap cleanup EXIT
 
-"${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
 "${COMPOSE[@]}" up -d --build
 
 health_url="${E2E_BASE_URL}/healthz"

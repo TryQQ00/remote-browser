@@ -10,6 +10,7 @@ import {
   type FileInfo,
   WS_CLOSE_INTERNAL_ERROR,
   WS_CLOSE_REPLACED,
+  WS_CLOSE_SESSION_REVOKED,
 } from "@rb/protocol";
 import type { AppConfig, SlotConfig } from "./config.js";
 import type { AgentClient } from "./agents.js";
@@ -20,6 +21,8 @@ import type { ErrorReporter } from "./errorReporter.js";
 import type { EnsuredWorkspace } from "./workspaces.js";
 import { deriveAgentInternalSecret } from "./agentSecrets.js";
 import { LatestFramePump, type FramePumpStats } from "./framePump.js";
+import { WorkspaceCapacity } from "./capacity.js";
+import { MediaPort, mediaConfig, mediaSettings } from "./media.js";
 
 interface Bridge {
   id: string;
@@ -42,6 +45,12 @@ interface Bridge {
   pendingMove: AgentCommand | null;
   moveTimer: NodeJS.Timeout | null;
   auditClosed: boolean;
+  heartbeat: NodeJS.Timeout | null;
+  media: MediaPort | null;
+  credentialsTimer: NodeJS.Timeout | null;
+  admin: boolean;
+  signals: number;
+  signalWindow: number;
 }
 
 export interface ConnectionInfo {
@@ -76,6 +85,7 @@ function isMoveCommand(command: AgentCommand): boolean {
 }
 
 export class ConnectionManager {
+  readonly capacity: WorkspaceCapacity;
   private readonly bridges = new Map<string, Bridge>();
   private readonly lastPersistedActivity = new Map<string, number>();
   private readonly lastPersistedWorkspace = new Map<string, number>();
@@ -88,9 +98,16 @@ export class ConnectionManager {
     private readonly traffic: TrafficCounter,
     private readonly errors: ErrorReporter,
     private readonly logger: FastifyBaseLogger,
-  ) {}
+  ) {
+    this.capacity = new WorkspaceCapacity(
+      Math.min(config.maxActiveWorkspaces, config.slots.length),
+      config.workspaceReconnectGraceMs,
+    );
+  }
 
   start(clientSocket: WebSocket, auth: AuthContext, ensured: EnsuredWorkspace, remoteAddress: string): void {
+    // Always check again at the real admission point, even with a valid ticket.
+    this.capacity.connect(auth.user.id, auth.session.id, ensured.workspace.id);
     // Only one controlling connection per employee. A new connection supersedes
     // the previous one, which also makes reconnects after a network drop clean.
     const existing = this.bridges.get(auth.user.id);
@@ -120,6 +137,12 @@ export class ConnectionManager {
       pendingMove: null,
       moveTimer: null,
       auditClosed: false,
+      heartbeat: null,
+      media: null,
+      credentialsTimer: null,
+      admin: auth.user.role === "admin",
+      signals: 0,
+      signalWindow: now,
     };
     bridge.framePump = new LatestFramePump({
       isOpen: () => isOpen(bridge.clientSocket),
@@ -161,6 +184,8 @@ export class ConnectionManager {
           workspaceToken: this.tokenForWorkspace(bridge.workspace.id, bridge.slot.id),
           wipeProfile,
           startUrl: this.config.startUrl,
+          webrtc: mediaSettings(bridge.slot).enabled,
+          fallback: mediaSettings(bridge.slot).fallback,
         } satisfies AgentCommand),
       );
     });
@@ -184,6 +209,9 @@ export class ConnectionManager {
       const parsed = agentEventSchema.safeParse(parsedJson);
       if (!parsed.success) return;
       const event = parsed.data;
+      if (event.type === "rtc.stats" && !bridge.admin) return;
+      if (event.type === "rtc.offer") bridge.media?.offer(event.sdp);
+      if (event.type === "rtc.fallback") this.stopMedia(bridge);
       if (event.type === "ready") {
         bridge.agentReady = true;
         // The first successful browser start initializes the profile. This
@@ -203,6 +231,17 @@ export class ConnectionManager {
       }
       this.sendClientJson(bridge, event);
       if (event.type === "ready") {
+        const settings = mediaSettings(bridge.slot);
+        if (settings.enabled && !bridge.media) {
+          bridge.media = new MediaPort(settings.port, new URL(bridge.slot.wsUrl).hostname, () => {
+            this.sendToAgentNow(bridge, { type: "rtc.fallback", reason: "port_unavailable" });
+            this.stopMedia(bridge);
+          });
+          const configure = () => this.sendClientJson(bridge, mediaConfig(bridge.id, bridge.slot));
+          configure();
+          bridge.credentialsTimer = setInterval(configure, 30 * 60_000);
+          bridge.credentialsTimer.unref();
+        }
         this.flushPending(bridge);
       }
     });
@@ -213,6 +252,7 @@ export class ConnectionManager {
       this.logger.warn({ code, slot: bridge.slot.id }, "browser agent connection closed");
       bridge.closed = true;
       this.bridges.delete(bridge.userId);
+      this.capacity.disconnect(bridge.userId);
       this.auditBridgeEnd(bridge, "agent_disconnected", code);
       this.clearBridgeStream(bridge);
       if (isOpen(bridge.clientSocket) && !bridge.errorQueued) {
@@ -234,6 +274,34 @@ export class ConnectionManager {
 
   private attachClient(bridge: Bridge): void {
     const socket = bridge.clientSocket;
+    // Detect half-open TCP connections independently of page activity or input.
+    let lastPong = Date.now();
+    socket.on("pong", () => { lastPong = Date.now(); });
+    bridge.heartbeat = setInterval(() => {
+      if (bridge.closed) return;
+      if (Date.now() - lastPong > 45_000) {
+        this.removeBridge(bridge);
+        socket.terminate();
+        return;
+      }
+      try {
+        const session = this.store.findAuthSessionById(bridge.authSessionId);
+        const workspace = this.store.getWorkspaceById(bridge.workspace.id);
+        if (
+          !session || session.revoked_at || session.user.disabled === 1 ||
+          Date.parse(session.expires_at) <= Date.now() ||
+          workspace?.user_id !== bridge.userId || workspace.slot_id !== bridge.slot.id
+        ) {
+          this.closeBridge(bridge, WS_CLOSE_SESSION_REVOKED, "session_expired", true);
+          return;
+        }
+        if (isOpen(socket)) socket.ping();
+      } catch {
+        // Never allow a failed authorization check to keep the media alive.
+        this.closeBridge(bridge, WS_CLOSE_INTERNAL_ERROR, "heartbeat_failed", true);
+      }
+    }, 15_000);
+    bridge.heartbeat.unref();
     socket.on("message", (data, isBinary) => {
       if (bridge.closed) return;
       if (isBinary) {
@@ -264,6 +332,17 @@ export class ConnectionManager {
       }
       const command = this.normalizeClientMessage(bridge, parsed.data);
       if (!command) return;
+      if (command.type.startsWith("rtc.")) {
+        if (!bridge.agentReady || !bridge.media) return;
+        const now = Date.now();
+        if (now - bridge.signalWindow > 10_000) {
+          bridge.signals = 0;
+          bridge.signalWindow = now;
+        }
+        if (++bridge.signals > 100) return;
+        this.sendToAgentNow(bridge, command);
+        return;
+      }
       bridge.lastActivityAt = Date.now();
       this.persistActivity(bridge, false);
       if (!bridge.agentReady) {
@@ -373,7 +452,19 @@ export class ConnectionManager {
     }
   }
 
+  private stopMedia(bridge: Bridge): void {
+    bridge.media?.close();
+    bridge.media = null;
+    if (bridge.credentialsTimer) clearInterval(bridge.credentialsTimer);
+    bridge.credentialsTimer = null;
+  }
+
   private clearBridgeStream(bridge: Bridge): void {
+    this.stopMedia(bridge);
+    if (bridge.heartbeat) {
+      clearInterval(bridge.heartbeat);
+      bridge.heartbeat = null;
+    }
     if (bridge.moveTimer) {
       clearTimeout(bridge.moveTimer);
       bridge.moveTimer = null;
@@ -449,11 +540,13 @@ export class ConnectionManager {
   }
 
   terminateUserConnections(userId: string, code: number, reason: string): void {
+    this.capacity.releaseUser(userId);
     const bridge = this.bridges.get(userId);
     if (bridge) this.closeBridge(bridge, code, reason, true);
   }
 
   terminateWorkspaceConnections(workspaceId: string, code: number, reason: string): void {
+    this.capacity.releaseWorkspace(workspaceId);
     for (const bridge of Array.from(this.bridges.values())) {
       if (bridge.workspace.id === workspaceId) {
         this.closeBridge(bridge, code, reason, true);
@@ -462,6 +555,7 @@ export class ConnectionManager {
   }
 
   terminateAuthSessionConnections(authSessionId: string, code: number, reason: string): void {
+    this.capacity.releaseSession(authSessionId);
     for (const bridge of Array.from(this.bridges.values())) {
       if (bridge.authSessionId === authSessionId) {
         this.closeBridge(bridge, code, reason, true);
@@ -470,6 +564,7 @@ export class ConnectionManager {
   }
 
   terminateOtherSessionConnections(userId: string, keepAuthSessionId: string, code: number, reason: string): void {
+    this.capacity.releaseUser(userId, keepAuthSessionId);
     const bridge = this.bridges.get(userId);
     if (bridge && bridge.authSessionId !== keepAuthSessionId) {
       this.closeBridge(bridge, code, reason, true);
@@ -490,6 +585,7 @@ export class ConnectionManager {
     this.auditBridgeEnd(bridge, reason, clientCode);
     if (remove && this.bridges.get(bridge.userId) === bridge) {
       this.bridges.delete(bridge.userId);
+      this.capacity.releaseUser(bridge.userId);
     }
     try {
       if (isOpen(bridge.clientSocket)) {
@@ -510,6 +606,7 @@ export class ConnectionManager {
   private removeBridge(bridge: Bridge): void {
     if (this.bridges.get(bridge.userId) === bridge) {
       this.bridges.delete(bridge.userId);
+      this.capacity.disconnect(bridge.userId);
     }
     if (bridge.closed) return;
     bridge.closed = true;
@@ -555,7 +652,7 @@ export class ConnectionManager {
 
   closeAll(code = 1001, reason = "server_shutdown"): void {
     for (const bridge of Array.from(this.bridges.values())) {
-      this.closeBridge(bridge, code, reason, false);
+      this.closeBridge(bridge, code, reason, true);
     }
     this.bridges.clear();
   }

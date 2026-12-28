@@ -2,14 +2,15 @@
  * Page-side instrumentation for the Remote Browser latency harness.
  *
  * measure-latency.mjs injects this file into the local workspace page (the
- * browser UI that opens the WebSocket and draws remote JPEG frames onto
- * <canvas class="browser-canvas">). It does not touch the remote browser or
+ * browser UI that opens the control socket and presents the remote stream).
+ * It does not touch the remote browser or
  * the server. It records:
  *
  *   - outgoing WebSocket sends (timestamp, JSON type, client bufferedAmount);
  *   - incoming binary frames (arrival timestamp, byte length);
  *   - canvas 2D drawImage() calls on the remote-screen canvas;
- *   - the centre pixel of the first canvas draw matching an expected colour;
+ *   - WebRTC video frame callbacks and selected getStats counters;
+ *   - the centre pixel of the first rendered frame matching an expected colour;
  *   - periodic WebSocket.bufferedAmount samples;
  *   - window keydown timestamps (to separate local UI handling from the send).
  *
@@ -124,12 +125,9 @@
             state.pendingPings.delete(message.nonce);
           }
         } else if (message.type === "tabs" && Array.isArray(message.tabs)) {
-          state.lastTabs = message.tabs.map((tab) => ({
-            id: tab && tab.id,
-            title: tab && tab.title,
-            url: tab && tab.url,
-            active: !!(tab && tab.active),
-          }));
+          state.lastTabs = message.tabs
+            .filter((tab) => /^rb-latency-(anim|static)$/.test(tab?.title))
+            .map((tab) => ({ title: tab.title, active: !!tab.active }));
         }
       }
     });
@@ -165,7 +163,7 @@
           t,
           type: kind,
           action: parsed && typeof parsed === "object" && parsed.action ? parsed.action : null,
-          key: parsed && typeof parsed === "object" && parsed.key ? parsed.key : null,
+          key: parsed?.type === "key" && /^[a-hr]$/.test(parsed.key) ? parsed.key : null,
           bytes:
             typeof data === "string"
               ? data.length
@@ -267,18 +265,13 @@
     }
   }
 
-  function onCanvasDraw(context) {
+  function onDraw(width, height, transport, sample) {
     const t = now();
-    const canvas = context.canvas;
     state.counters.draws += 1;
-    state.recording.draws.push({
-      t,
-      width: canvas.width,
-      height: canvas.height,
-    });
+    state.recording.draws.push({ t, width, height, transport });
 
     if (state.awaitColor && !state.awaitColor.seen) {
-      const rgb = sampleCenter(context);
+      const rgb = sample();
       if (rgb) {
         const distance = colorDistance(rgb, state.awaitColor.rgb);
         state.awaitColor.measured = rgb;
@@ -302,7 +295,7 @@
         probe.sendAt !== null &&
         probe.drawAt === null
       ) {
-        const rgb = sampleCenter(context);
+        const rgb = sample();
         if (rgb) {
           const distance = colorDistance(rgb, probe.targetRgb);
           probe.centerRgb = rgb;
@@ -321,12 +314,83 @@
   CanvasRenderingContext2D.prototype.drawImage = function patchedDrawImage(...args) {
     const result = originalDrawImage.apply(this, args);
     try {
-      if (this && isBrowserCanvas(this.canvas)) onCanvasDraw(this);
+      if (this && isBrowserCanvas(this.canvas)) {
+        onDraw(this.canvas.width, this.canvas.height, "websocket", () => sampleCenter(this));
+      }
     } catch (error) {
       pushError("draw hook: " + (error && error.message ? error.message : String(error)));
     }
     return result;
   };
+
+  // Only test code samples pixels. Use the actual video presentation callback,
+  // without introducing a second full-frame decode/copy path in the product.
+  const tracedVideo = new WeakSet();
+  document.addEventListener("playing", ({ target: video }) => {
+    if (!video?.matches?.("video.browser-video") || tracedVideo.has(video)) return;
+    if (typeof video.requestVideoFrameCallback !== "function") {
+      pushError("requestVideoFrameCallback unavailable");
+      return;
+    }
+    tracedVideo.add(video);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const frame = () => {
+      if (!video.isConnected) return;
+      video.requestVideoFrameCallback(frame);
+      const { videoWidth: w, videoHeight: h } = video;
+      if (!video.srcObject || !w || !h) return;
+      try {
+        onDraw(w, h, "webrtc", () => {
+          originalDrawImage.call(context, video, Math.floor(w / 2), Math.floor(h / 2), 1, 1, 0, 0, 1, 1);
+          const pixel = context.getImageData(0, 0, 1, 1).data;
+          return [pixel[0], pixel[1], pixel[2]];
+        });
+      } catch {
+        pushError("WebRTC centre sample failed");
+      }
+    };
+    video.requestVideoFrameCallback(frame);
+  }, true);
+
+  let latestPeer = null;
+  const NativePeer = window.RTCPeerConnection;
+  if (typeof NativePeer === "function") {
+    window.RTCPeerConnection = class extends NativePeer {
+      constructor(...args) {
+        super(...args);
+        latestPeer = this;
+      }
+    };
+  }
+
+  async function mediaSample() {
+    const transport = document.querySelector(".browser-screen")?.dataset.transport ?? "websocket";
+    if (transport !== "webrtc" || !latestPeer) return { t: now(), transport };
+    const report = await latestPeer.getStats();
+    const entries = Array.from(report.values());
+    const video = entries.find((r) => r.type === "inbound-rtp" && (r.kind ?? r.mediaType) === "video");
+    if (!video) return { t: now(), transport };
+    const pair = report.get(report.get(video.transportId)?.selectedCandidatePairId);
+    return {
+      t: now(),
+      transport,
+      bytesReceived: video.bytesReceived,
+      framesReceived: video.framesReceived,
+      framesDecoded: video.framesDecoded,
+      framesDropped: video.framesDropped,
+      freezeCount: video.freezeCount,
+      packetsLost: video.packetsLost,
+      jitter: video.jitter,
+      roundTripTime: pair?.currentRoundTripTime,
+      codec: report.get(video.codecId)?.mimeType,
+      localType: report.get(pair?.localCandidateId)?.candidateType,
+      remoteType: report.get(pair?.remoteCandidateId)?.candidateType,
+      width: video.frameWidth,
+      height: video.frameHeight,
+    };
+  }
 
   // ---- Probe API ---------------------------------------------------------
 
@@ -454,6 +518,7 @@
 
   function snapshot() {
     return {
+      transport: document.querySelector(".browser-screen")?.dataset.transport ?? "websocket",
       initialSeen: state.initialSeen,
       frames: state.counters.frames,
       draws: state.counters.draws,
@@ -482,6 +547,7 @@
     failProbe,
     getProbe,
     getRecording,
+    mediaSample,
     runPings,
     snapshot,
   };

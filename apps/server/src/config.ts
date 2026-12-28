@@ -33,6 +33,8 @@ const rawConfigSchema = z.object({
   MAGIC_LINK_TTL_MINUTES: z.coerce.number().int().min(1).max(60).default(5),
   TELEGRAM_INVITE_TTL_MINUTES: z.coerce.number().int().min(1).max(43_200).default(1_440),
   BROWSER_SLOTS: z.string().min(1),
+  MAX_ACTIVE_WORKSPACES: z.coerce.number().int().min(1).max(32).default(3),
+  WORKSPACE_RECONNECT_GRACE_SECONDS: z.coerce.number().int().min(0).max(600).default(30),
   APP_INTERNAL_URL: z.string().url(),
   START_URL: z
     .string()
@@ -84,6 +86,8 @@ export interface AppConfig {
   magicLinkTtlMs: number;
   telegramInviteTtlMs: number;
   slots: SlotConfig[];
+  maxActiveWorkspaces: number;
+  workspaceReconnectGraceMs: number;
   appInternalUrl: string;
   startUrl: string;
   maxUploadBytes: number;
@@ -193,6 +197,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     magicLinkTtlMs: raw.MAGIC_LINK_TTL_MINUTES * 60 * 1000,
     telegramInviteTtlMs: raw.TELEGRAM_INVITE_TTL_MINUTES * 60 * 1000,
     slots: parseSlots(raw.BROWSER_SLOTS),
+    maxActiveWorkspaces: raw.MAX_ACTIVE_WORKSPACES,
+    workspaceReconnectGraceMs: raw.WORKSPACE_RECONNECT_GRACE_SECONDS * 1000,
     appInternalUrl: raw.APP_INTERNAL_URL.replace(/\/$/, ""),
     startUrl: raw.START_URL,
     maxUploadBytes: raw.MAX_UPLOAD_BYTES,

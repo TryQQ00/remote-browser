@@ -8,6 +8,7 @@ export interface BotStatus {
   admin: boolean;
   displayName: string | null;
   workspaceAssigned: boolean;
+  workspaceAvailable: boolean;
   connected: boolean;
   activeSessions: number;
   lastLoginAt: string | null;

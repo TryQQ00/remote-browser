@@ -11,6 +11,7 @@ interface Identity {
 type Answer = (text?: string) => Promise<void>;
 
 const OPEN_COOLDOWN_MS = 1_500;
+const BUSY_MESSAGE = "Все рабочие места временно заняты. Попробуйте чуть позже.";
 
 export function unauthorizedMessage(status: BotStatus): string {
   if (status.admin) {
@@ -27,6 +28,7 @@ export function unauthorizedMessage(status: BotStatus): string {
 }
 
 export function welcomeMessage(status: BotStatus): string {
+  if (status.workspaceAvailable === false) return BUSY_MESSAGE;
   const ready = status.workspaceAssigned
     ? "Ваше рабочее место готово."
     : "Рабочее место будет подготовлено при открытии браузера.";
@@ -37,7 +39,9 @@ export function statusMessage(status: BotStatus): string {
   if (!status.authorized) return unauthorizedMessage(status);
   return [
     "Доступ активен.",
-    `Рабочее место: ${status.workspaceAssigned ? "готово" : "не назначено"}.`,
+    status.workspaceAvailable === false
+      ? BUSY_MESSAGE
+      : `Рабочее место: ${status.workspaceAssigned ? "готово" : "не назначено"}.`,
     `Браузер: ${status.connected ? "открыт" : "не открыт"}.`,
     `Активных сеансов: ${status.activeSessions}.`,
   ].join("\n");
@@ -213,6 +217,11 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
       );
       await answer();
     } catch (error) {
+      if (error instanceof AppApiError && error.code === "no_capacity") {
+        await answer();
+        await editOrReply(ctx, error.message, mainKeyboard());
+        return;
+      }
       logFailure(logger, "telegram_login_link_failed", error);
       if (isAccessError(error)) {
         await answer(humanError(error));

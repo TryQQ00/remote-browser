@@ -1,3 +1,17 @@
+FROM golang:1.25-bookworm AS media-deps
+
+WORKDIR /src
+COPY services/media/go.mod services/media/go.sum ./
+RUN go mod download
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      pkg-config libx11-dev libxcomposite-dev libxdamage-dev \
+      libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+      && rm -rf /var/lib/apt/lists/*
+
+FROM media-deps AS media
+COPY services/media/ ./
+RUN go test ./... && go build -trimpath -ldflags="-s -w" -o /out/rb-media .
+
 FROM mcr.microsoft.com/playwright:v1.66.0-noble AS build
 
 WORKDIR /repo
@@ -48,6 +62,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libxcomposite1 libxdamage1 gstreamer1.0-plugins-base gstreamer1.0-plugins-ugly \
+      && rm -rf /var/lib/apt/lists/*
+COPY --from=media /out/rb-media /usr/local/bin/rb-media
 
 COPY --from=build /repo/node_modules ./node_modules
 COPY --from=build /repo/packages/protocol/package.json ./packages/protocol/package.json

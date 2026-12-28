@@ -22,6 +22,8 @@ function testConfig(root: string): AppConfig {
     publicOrigin: ORIGIN,
     allowedOrigins: new Set([ORIGIN]),
     cookieSecure: false,
+    maxActiveWorkspaces: 3,
+    workspaceReconnectGraceMs: 30_000,
     sessionTtlMs: 7 * 24 * 60 * 60 * 1000,
     agentSharedSecret: "a".repeat(32),
     internalApiSecret: "c".repeat(32),

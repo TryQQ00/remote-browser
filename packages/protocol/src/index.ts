@@ -43,12 +43,45 @@ export type FileInfo = z.infer<typeof fileInfoSchema>;
 export const streamQualitySchema = z.enum(["low", "balanced", "high"]);
 export type StreamQuality = z.infer<typeof streamQualitySchema>;
 
+const sdpSchema = z.string().min(12).max(32_768).startsWith("v=0");
+const candidateEvent = z.object({
+  type: z.literal("rtc.candidate"),
+  candidate: z.object({
+    candidate: z.string().max(1536),
+    sdpMid: z.string().max(64).nullish(),
+    sdpMLineIndex: z.number().int().min(0).max(16).nullish(),
+    usernameFragment: z.string().max(256).nullish(),
+  }),
+});
+const fallbackEvent = z.object({ type: z.literal("rtc.fallback"), reason: z.string().max(64) });
+const metric = z.number().finite().nonnegative();
+export const mediaStatsSchema = z.object({
+  type: z.literal("rtc.stats"),
+  cpuPct: metric, fps: metric, bitrateKbps: metric, width: metric, height: metric,
+  captureMs: metric, encodeMs: metric, drops: metric, throttlePct: metric,
+  hostCpuPct: metric, stealPct: metric, memoryPressure: metric,
+});
+export const mediaConfigSchema = z.object({
+  type: z.literal("rtc.config"),
+  iceServers: z.array(z.object({ urls: z.array(z.string()), username: z.string(), credential: z.string() })),
+  relayOnly: z.boolean(),
+  fallback: z.boolean(),
+});
+
 /**
  * Messages sent by the authenticated browser UI to the application server.
  * The first WebSocket message is a bootstrap auth message and is handled
  * separately (see wsAuthMessageSchema).
  */
 export const clientMessageSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("rtc.answer"), sdp: sdpSchema }),
+  candidateEvent, fallbackEvent,
+  z.object({ type: z.literal("rtc.restart") }),
+  z.object({
+    type: z.literal("rtc.network"),
+    lossPct: metric.max(100), rttMs: metric.max(120_000), jitterMs: metric.max(120_000),
+    fps: metric.max(240), bitrateKbps: metric.max(1_000_000),
+  }),
   z.object({
     type: z.literal("resize"),
     width: z.number().int().min(MIN_VIEWPORT_WIDTH).max(MAX_VIEWPORT_WIDTH),
@@ -202,6 +235,8 @@ export const agentInitMessageSchema = z.object({
   wipeProfile: z.boolean(),
   startUrl: z.string().max(4096),
   touch: z.boolean().optional(),
+  webrtc: z.boolean().optional(),
+  fallback: z.boolean().optional(),
 });
 
 export type AgentInitMessage = z.infer<typeof agentInitMessageSchema>;
@@ -211,6 +246,8 @@ export type AgentCommand = z.infer<typeof agentCommandSchema>;
 
 /** JSON messages sent by the browser agent or by the application server. */
 export const agentEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("rtc.offer"), sdp: sdpSchema }),
+  candidateEvent, fallbackEvent, mediaStatsSchema,
   z.object({ type: z.literal("ready") }),
   z.object({
     type: z.literal("tabs"),
@@ -284,7 +321,7 @@ export const fileAddedEventSchema = z.object({
 
 export type FileAddedEvent = z.infer<typeof fileAddedEventSchema>;
 
-export const serverEventSchema = z.union([agentEventSchema, fileAddedEventSchema]);
+export const serverEventSchema = z.union([agentEventSchema, fileAddedEventSchema, mediaConfigSchema]);
 export type ServerEvent = z.infer<typeof serverEventSchema>;
 
 export const BINARY_FRAME_JPEG = 0x01;

@@ -33,6 +33,18 @@ services:
       MAGIC_LINK_TTL_MINUTES: ${MAGIC_LINK_TTL_MINUTES:-5}
       TELEGRAM_INVITE_TTL_MINUTES: ${TELEGRAM_INVITE_TTL_MINUTES:-1440}
       BROWSER_SLOTS: "slot-1=ws://browser-1:7001,slot-2=ws://browser-2:7001,slot-3=ws://browser-3:7001,slot-4=ws://browser-4:7001,slot-5=ws://browser-5:7001"
+      MAX_ACTIVE_WORKSPACES: ${MAX_ACTIVE_WORKSPACES:-3}
+      WORKSPACE_RECONNECT_GRACE_SECONDS: ${WORKSPACE_RECONNECT_GRACE_SECONDS:-30}
+      STREAM_TRANSPORT: ${STREAM_TRANSPORT:-websocket}
+      STREAM_TRANSPORT_SLOT_1: ${STREAM_TRANSPORT_SLOT_1:-}
+      STREAM_TRANSPORT_SLOT_2: ${STREAM_TRANSPORT_SLOT_2:-}
+      STREAM_TRANSPORT_SLOT_3: ${STREAM_TRANSPORT_SLOT_3:-}
+      STREAM_TRANSPORT_SLOT_4: ${STREAM_TRANSPORT_SLOT_4:-}
+      STREAM_TRANSPORT_SLOT_5: ${STREAM_TRANSPORT_SLOT_5:-}
+      WEBRTC_FALLBACK_ENABLED: ${WEBRTC_FALLBACK_ENABLED:-true}
+      WEBRTC_RELAY_ONLY: ${WEBRTC_RELAY_ONLY:-false}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET: ${TURN_SECRET:-}
       APP_INTERNAL_URL: http://app:3000
       START_URL: ${START_URL:-https://example.com/}
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-104857600}
@@ -48,6 +60,11 @@ services:
       TRUST_PROXY: "true"
     ports:
       - "127.0.0.1:3000:3000"
+      - "${WEBRTC_PUBLIC_IP:-127.0.0.1}:42001:42001/udp"
+      - "${WEBRTC_PUBLIC_IP:-127.0.0.1}:42002:42002/udp"
+      - "${WEBRTC_PUBLIC_IP:-127.0.0.1}:42003:42003/udp"
+      - "${WEBRTC_PUBLIC_IP:-127.0.0.1}:42004:42004/udp"
+      - "${WEBRTC_PUBLIC_IP:-127.0.0.1}:42005:42005/udp"
     volumes:
       - rb-data:/app/data
     networks:
@@ -143,6 +160,13 @@ services:
     environment:
       NODE_ENV: production
       AGENT_ID: slot-1
+      WEBRTC_UDP_PORT: "42001"
+      WEBRTC_PUBLIC_IP: ${WEBRTC_PUBLIC_IP:-}
+      WEBRTC_DEFAULT_FPS: ${WEBRTC_DEFAULT_FPS:-18}
+      WEBRTC_MAX_FPS: ${WEBRTC_MAX_FPS:-30}
+      WEBRTC_DEFAULT_BITRATE_KBPS: ${WEBRTC_DEFAULT_BITRATE_KBPS:-1800}
+      WEBRTC_MAX_BITRATE_KBPS: ${WEBRTC_MAX_BITRATE_KBPS:-3000}
+      WEBRTC_ADAPTIVE_QUALITY: ${WEBRTC_ADAPTIVE_QUALITY:-true}
       AGENT_HOST: 0.0.0.0
       AGENT_PORT: "7001"
       APP_INTERNAL_URL: http://app:3000
@@ -182,7 +206,8 @@ services:
     shm_size: 256m
     pids_limit: 400
     mem_limit: 1g
-    cpus: 0.75
+    cpus: ${BROWSER_CPUS:-1.5}
+    cpu_shares: 768
     cap_drop:
       - ALL
     security_opt:
@@ -204,6 +229,13 @@ services:
     environment:
       NODE_ENV: production
       AGENT_ID: slot-2
+      WEBRTC_UDP_PORT: "42002"
+      WEBRTC_PUBLIC_IP: ${WEBRTC_PUBLIC_IP:-}
+      WEBRTC_DEFAULT_FPS: ${WEBRTC_DEFAULT_FPS:-18}
+      WEBRTC_MAX_FPS: ${WEBRTC_MAX_FPS:-30}
+      WEBRTC_DEFAULT_BITRATE_KBPS: ${WEBRTC_DEFAULT_BITRATE_KBPS:-1800}
+      WEBRTC_MAX_BITRATE_KBPS: ${WEBRTC_MAX_BITRATE_KBPS:-3000}
+      WEBRTC_ADAPTIVE_QUALITY: ${WEBRTC_ADAPTIVE_QUALITY:-true}
       AGENT_HOST: 0.0.0.0
       AGENT_PORT: "7001"
       APP_INTERNAL_URL: http://app:3000
@@ -243,7 +275,8 @@ services:
     shm_size: 256m
     pids_limit: 400
     mem_limit: 1g
-    cpus: 0.75
+    cpus: ${BROWSER_CPUS:-1.5}
+    cpu_shares: 768
     cap_drop:
       - ALL
     security_opt:
@@ -265,6 +298,13 @@ services:
     environment:
       NODE_ENV: production
       AGENT_ID: slot-3
+      WEBRTC_UDP_PORT: "42003"
+      WEBRTC_PUBLIC_IP: ${WEBRTC_PUBLIC_IP:-}
+      WEBRTC_DEFAULT_FPS: ${WEBRTC_DEFAULT_FPS:-18}
+      WEBRTC_MAX_FPS: ${WEBRTC_MAX_FPS:-30}
+      WEBRTC_DEFAULT_BITRATE_KBPS: ${WEBRTC_DEFAULT_BITRATE_KBPS:-1800}
+      WEBRTC_MAX_BITRATE_KBPS: ${WEBRTC_MAX_BITRATE_KBPS:-3000}
+      WEBRTC_ADAPTIVE_QUALITY: ${WEBRTC_ADAPTIVE_QUALITY:-true}
       AGENT_HOST: 0.0.0.0
       AGENT_PORT: "7001"
       APP_INTERNAL_URL: http://app:3000
@@ -304,7 +344,8 @@ services:
     shm_size: 256m
     pids_limit: 400
     mem_limit: 1g
-    cpus: 0.75
+    cpus: ${BROWSER_CPUS:-1.5}
+    cpu_shares: 768
     cap_drop:
       - ALL
     security_opt:
@@ -326,6 +367,13 @@ services:
     environment:
       NODE_ENV: production
       AGENT_ID: slot-4
+      WEBRTC_UDP_PORT: "42004"
+      WEBRTC_PUBLIC_IP: ${WEBRTC_PUBLIC_IP:-}
+      WEBRTC_DEFAULT_FPS: ${WEBRTC_DEFAULT_FPS:-18}
+      WEBRTC_MAX_FPS: ${WEBRTC_MAX_FPS:-30}
+      WEBRTC_DEFAULT_BITRATE_KBPS: ${WEBRTC_DEFAULT_BITRATE_KBPS:-1800}
+      WEBRTC_MAX_BITRATE_KBPS: ${WEBRTC_MAX_BITRATE_KBPS:-3000}
+      WEBRTC_ADAPTIVE_QUALITY: ${WEBRTC_ADAPTIVE_QUALITY:-true}
       AGENT_HOST: 0.0.0.0
       AGENT_PORT: "7001"
       APP_INTERNAL_URL: http://app:3000
@@ -365,7 +413,8 @@ services:
     shm_size: 256m
     pids_limit: 400
     mem_limit: 1g
-    cpus: 0.75
+    cpus: ${BROWSER_CPUS:-1.5}
+    cpu_shares: 768
     cap_drop:
       - ALL
     security_opt:
@@ -387,6 +436,13 @@ services:
     environment:
       NODE_ENV: production
       AGENT_ID: slot-5
+      WEBRTC_UDP_PORT: "42005"
+      WEBRTC_PUBLIC_IP: ${WEBRTC_PUBLIC_IP:-}
+      WEBRTC_DEFAULT_FPS: ${WEBRTC_DEFAULT_FPS:-18}
+      WEBRTC_MAX_FPS: ${WEBRTC_MAX_FPS:-30}
+      WEBRTC_DEFAULT_BITRATE_KBPS: ${WEBRTC_DEFAULT_BITRATE_KBPS:-1800}
+      WEBRTC_MAX_BITRATE_KBPS: ${WEBRTC_MAX_BITRATE_KBPS:-3000}
+      WEBRTC_ADAPTIVE_QUALITY: ${WEBRTC_ADAPTIVE_QUALITY:-true}
       AGENT_HOST: 0.0.0.0
       AGENT_PORT: "7001"
       APP_INTERNAL_URL: http://app:3000
@@ -426,7 +482,8 @@ services:
     shm_size: 256m
     pids_limit: 400
     mem_limit: 1g
-    cpus: 0.75
+    cpus: ${BROWSER_CPUS:-1.5}
+    cpu_shares: 768
     cap_drop:
       - ALL
     security_opt:

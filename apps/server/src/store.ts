@@ -656,6 +656,21 @@ export class Store {
     return { userId: row.user_id, expiresAt: row.expires_at };
   }
 
+  // If admission fails (including an exhausted seat limit) the same unexpired
+  // token can be tried again. No additional auth session is created.
+  redeemMagicLink<T>(tokenHash: string, admit: (user: UserRecord | undefined) => T): T {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const record = this.consumeMagicLink(tokenHash);
+      const result = admit(record ? this.findUserById(record.userId) : undefined);
+      this.db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   revokeMagicLinksForUser(userId: string): number {
     const result = this.db
       .prepare(

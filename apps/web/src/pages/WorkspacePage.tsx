@@ -32,6 +32,8 @@ import { StreamDiagnostics, type StreamDiagnosticsData } from "../components/Str
 import { TextDrawer } from "../components/TextDrawer";
 import { Toast, type ToastAction, type ToastMessage, type ToastTone } from "../components/Toast";
 import { KeyboardIcon } from "../input/KeyboardIcon";
+import { streamPoint } from "../input/streamCoordinates";
+import { INITIAL_PLAYBACK, type PlaybackState } from "../media/streamPlayer";
 import {
   AUTO_DISMISS_MS,
   focusKeyboardProxy,
@@ -76,6 +78,7 @@ interface PointerState {
   kind: "mouse" | "touch";
   button: "left" | "middle" | "right";
   clickCount: number;
+  lastPoint: { x: number; y: number };
 }
 
 interface TapCandidate {
@@ -150,7 +153,7 @@ export function WorkspacePage({
   const [activeTabId, setActiveTabId] = useState<string | null>(null);
   const [remoteViewport, setRemoteViewport] = useState({ width: 1280, height: 800 });
   const [address, setAddress] = useState("");
-  const [hasFrame, setHasFrame] = useState(false);
+  const [playback, setPlayback] = useState<PlaybackState>(INITIAL_PLAYBACK);
   const [activePanel, setActivePanel] = useState<Panel>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [chooser, setChooser] = useState<ChooserState | null>(null);
@@ -166,7 +169,9 @@ export function WorkspacePage({
   const [localKeyboardActive, setLocalKeyboardActive] = useState(false);
   const [diagnosticsVisible, setDiagnosticsVisible] = useState(false);
   const [diagnosticsData, setDiagnosticsData] = useState<StreamDiagnosticsData>({
-    transport: "WebSocket (JPEG)",
+    playback: INITIAL_PLAYBACK,
+    receiver: null,
+    encoder: null,
     connection: "connecting",
     rttMs: null,
     fps: 0,
@@ -179,6 +184,8 @@ export function WorkspacePage({
   const connectionRef = useRef<BrowserConnection | null>(null);
   const shellRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const screenRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const keyCaptureRef = useRef<HTMLTextAreaElement | null>(null);
   const addressInputRef = useRef<HTMLInputElement | null>(null);
@@ -189,7 +196,7 @@ export function WorkspacePage({
   const frameHandlerRef = useRef<(data: ArrayBuffer) => void>(() => undefined);
   const pendingFrameRef = useRef<ArrayBuffer | null>(null);
   const decodingRef = useRef(false);
-  const hasFrameRef = useRef(false);
+  const imageGenerationRef = useRef(0);
   const qualityRef = useRef(quality);
   const activeTabIdRef = useRef<string | null>(null);
   const addressFocusedRef = useRef(false);
@@ -335,26 +342,19 @@ export function WorkspacePage({
 
   const remotePoint = useCallback(
     (clientX: number, clientY: number): { x: number; y: number } | null => {
+      const screen = screenRef.current;
+      const video = videoRef.current;
       const canvas = canvasRef.current;
-      if (!canvas) return null;
-      const rect = canvas.getBoundingClientRect();
-      const imageWidth = canvas.width;
-      const imageHeight = canvas.height;
-      if (rect.width <= 0 || rect.height <= 0 || imageWidth <= 0 || imageHeight <= 0) return null;
-      const scale = Math.min(rect.width / imageWidth, rect.height / imageHeight);
-      const contentWidth = imageWidth * scale;
-      const contentHeight = imageHeight * scale;
-      const offsetX = (rect.width - contentWidth) / 2;
-      const offsetY = (rect.height - contentHeight) / 2;
-      const x = ((clientX - rect.left - offsetX) / contentWidth) * remoteViewport.width;
-      const y = ((clientY - rect.top - offsetY) / contentHeight) * remoteViewport.height;
-      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-      return {
-        x: Math.min(Math.max(x, 0), Math.max(0, remoteViewport.width - 1)),
-        y: Math.min(Math.max(y, 0), Math.max(0, remoteViewport.height - 1)),
-      };
+      if (!screen || !video || !canvas || playback.phase !== "playing") return null;
+      return streamPoint(
+        { x: clientX, y: clientY },
+        screen.getBoundingClientRect(),
+        playback.transport === "webrtc" ? { width: video.videoWidth, height: video.videoHeight } : canvas,
+        remoteViewport,
+        pointerStateRef.current !== null,
+      );
     },
-    [remoteViewport],
+    [remoteViewport, playback],
   );
 
   const copyToLocalClipboard = async (value: string, successMessage: string): Promise<void> => {
@@ -583,14 +583,32 @@ export function WorkspacePage({
   }, []);
 
   useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
     const connection = new BrowserConnection(
       {
         onEvent: (event) => eventHandlerRef.current(event),
         onFrame: (data) => frameHandlerRef.current(data),
+        onPlayback: (next) => {
+          setPlayback(next);
+          if (next.phase === "playing") return;
+          // An outstanding JPEG decode must not paint after logout, a new
+          // connection, or negotiation of a different transport.
+          imageGenerationRef.current++;
+          pendingFrameRef.current = null;
+          const canvas = canvasRef.current;
+          if (canvas && canvas.width) canvas.width = 0;
+          if (next.transport === "websocket" && next.fallbackReason) {
+            showToast("Видео недоступно. Включён резервный режим.", "neutral");
+          }
+        },
         onStatus: (status, message) => {
           setConnectionStatus(status);
           setConnectionMessage(message);
           if (status !== "connected") {
+            pointerStateRef.current = null;
+            tapRef.current = null;
+            pressedKeysRef.current.clear();
             setChooser(null);
             setCopyBusy(false);
             setFocusState(null);
@@ -603,16 +621,26 @@ export function WorkspacePage({
           window.dispatchEvent(new Event("rb:refresh-auth"));
         },
       },
-      { preparationSlotId },
+      { preparationSlotId, video },
     );
     connectionRef.current = connection;
     connection.start();
+    const suspend = (): void => connection.stop();
+    const restore = (event: PageTransitionEvent): void => {
+      if (event.persisted) connection.start();
+    };
+    window.addEventListener("pagehide", suspend);
+    window.addEventListener("pageshow", restore);
     return () => {
+      window.removeEventListener("pagehide", suspend);
+      window.removeEventListener("pageshow", restore);
+      imageGenerationRef.current++;
+      pendingFrameRef.current = null;
       releasePressedKeys();
       connection.stop();
       connectionRef.current = null;
     };
-  }, [preparationSlotId]);
+  }, [preparationSlotId, showToast]);
 
   useEffect(() => {
     void loadFiles(false);
@@ -665,11 +693,11 @@ export function WorkspacePage({
   }, []);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const screen = screenRef.current;
+    if (!screen) return;
     const listener = (event: WheelEvent): void => wheelHandlerRef.current(event);
-    canvas.addEventListener("wheel", listener, { passive: false });
-    return () => canvas.removeEventListener("wheel", listener);
+    screen.addEventListener("wheel", listener, { passive: false });
+    return () => screen.removeEventListener("wheel", listener);
   }, []);
 
   useEffect(() => {
@@ -706,16 +734,33 @@ export function WorkspacePage({
     const tick = (): void => {
       const connection = connectionRef.current;
       if (!connection) return;
-      connection.ping();
-      const stats = connection.getTransportStats();
       const now = performance.now();
+      if (playback.transport === "webrtc") {
+        const { receiver, encoder, lastFrameAt } = connection.player.stats;
+        const video = videoRef.current;
+        setDiagnosticsData({
+          playback,
+          receiver,
+          encoder,
+          connection: STATUS_LABELS[connectionStatus],
+          rttMs: receiver?.rttMs ?? null,
+          fps: receiver?.fps ?? 0,
+          bitrateKbps: receiver?.bitrateKbps ?? 0,
+          resolution: video?.videoWidth ? `${video.videoWidth}×${video.videoHeight}` : "—",
+          lastFrameAgeMs: lastFrameAt === null ? null : now - lastFrameAt,
+          framesReceived: receiver?.framesReceived ?? 0,
+        });
+        return;
+      }
+      connection.ping();
+      const stats = connection.getJpegStats();
       const previous = diagnosticsPreviousRef.current;
       let fps = 0;
       let bitrateKbps = 0;
       if (previous && now > previous.at) {
         const seconds = (now - previous.at) / 1000;
         fps = (stats.framesReceived - previous.frames) / seconds;
-        bitrateKbps = ((stats.bytesReceived - previous.bytes) / (seconds * 1024)) * 8;
+        bitrateKbps = ((stats.bytesReceived - previous.bytes) / (seconds * 1000)) * 8;
       }
       diagnosticsPreviousRef.current = {
         at: now,
@@ -724,7 +769,9 @@ export function WorkspacePage({
       };
       const canvas = canvasRef.current;
       setDiagnosticsData({
-        transport: "WebSocket (JPEG)",
+        playback,
+        receiver: null,
+        encoder: null,
         connection: STATUS_LABELS[connectionStatus],
         rttMs: stats.rttMs,
         fps,
@@ -740,7 +787,7 @@ export function WorkspacePage({
       window.clearInterval(timer);
       diagnosticsPreviousRef.current = null;
     };
-  }, [isAdmin, diagnosticsVisible, connectionStatus]);
+  }, [isAdmin, diagnosticsVisible, connectionStatus, playback]);
 
   useEffect(
     () => () => {
@@ -774,20 +821,21 @@ export function WorkspacePage({
           const bytes = new Uint8Array(current);
           if (bytes.length < 2 || bytes[0] !== 0x01) continue;
           const blob = new Blob([current.slice(1)], { type: "image/jpeg" });
+          const generation = imageGenerationRef.current;
           const bitmap = await createImageBitmap(blob);
-          const canvas = canvasRef.current;
-          if (canvas) {
+          try {
+            const canvas = canvasRef.current;
+            if (!canvas || generation !== imageGenerationRef.current) continue;
             if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
               canvas.width = bitmap.width;
               canvas.height = bitmap.height;
             }
             const context = canvas.getContext("2d", { alpha: false });
-            context?.drawImage(bitmap, 0, 0);
-          }
-          bitmap.close();
-          if (!hasFrameRef.current) {
-            hasFrameRef.current = true;
-            setHasFrame(true);
+            if (!context) continue;
+            context.drawImage(bitmap, 0, 0);
+            connectionRef.current?.player.jpegDisplayed();
+          } finally {
+            bitmap.close();
           }
         } catch {
           // A broken JPEG frame must not break the stream.
@@ -1048,7 +1096,7 @@ export function WorkspacePage({
     syncProxyField();
   };
 
-  const pointerDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+  const pointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (connectionStatus !== "connected" || pointerStateRef.current) return;
     const point = remotePoint(event.clientX, event.clientY);
     if (!point) return;
@@ -1074,6 +1122,7 @@ export function WorkspacePage({
         kind: "touch",
         button: "left",
         clickCount: 1,
+        lastPoint: point,
       };
       send({
         type: "touch",
@@ -1105,6 +1154,7 @@ export function WorkspacePage({
       kind: "mouse",
       button,
       clickCount,
+      lastPoint: point,
     };
     send({
       type: "mouse",
@@ -1118,12 +1168,13 @@ export function WorkspacePage({
     });
   };
 
-  const pointerMove = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+  const pointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (connectionStatus !== "connected") return;
     const active = pointerStateRef.current;
     if (active && active.pointerId !== event.pointerId) return;
     const point = remotePoint(event.clientX, event.clientY);
     if (!point) return;
+    if (active) active.lastPoint = point;
     if (event.pointerType === "touch") {
       if (active?.kind !== "touch") return;
       const tap = tapRef.current;
@@ -1157,10 +1208,10 @@ export function WorkspacePage({
     });
   };
 
-  const pointerUp = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+  const pointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const active = pointerStateRef.current;
     if (!active || active.pointerId !== event.pointerId) return;
-    const point = remotePoint(event.clientX, event.clientY);
+    const point = remotePoint(event.clientX, event.clientY) ?? active.lastPoint;
     pointerStateRef.current = null;
     const tap = active.kind === "touch" ? tapRef.current : null;
     if (active.kind === "touch") tapRef.current = null;
@@ -1171,7 +1222,6 @@ export function WorkspacePage({
     } catch {
       // ignore
     }
-    if (!point) return;
     event.preventDefault();
     if (active.kind === "touch") {
       const cancelled = event.type === "pointercancel";
@@ -1210,13 +1260,12 @@ export function WorkspacePage({
     });
   };
 
-  const pointerLostCapture = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
+  const pointerLostCapture = (event: ReactPointerEvent<HTMLDivElement>): void => {
     const active = pointerStateRef.current;
     if (!active || active.pointerId !== event.pointerId) return;
+    const point = remotePoint(event.clientX, event.clientY) ?? active.lastPoint;
     pointerStateRef.current = null;
     if (active.kind === "touch") tapRef.current = null;
-    const point = remotePoint(event.clientX, event.clientY);
-    if (!point) return;
     if (active.kind === "touch") {
       send({
         type: "touch",
@@ -1524,10 +1573,18 @@ export function WorkspacePage({
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
   const canControl = connectionStatus === "connected";
+  const hasFrame = playback.phase === "playing";
+  const fallback = playback.transport === "websocket" && playback.fallbackReason !== null;
+  const videoStatus = playback.phase === "failed"
+    ? "Видео недоступно. Попробуйте подключиться ещё раз."
+    : playback.phase === "restarting"
+      ? "Восстанавливаем видео…"
+      : fallback ? "Включаем резервный режим…" : "Запуск удалённого браузера…";
+  const connectionLabel = canControl && fallback ? "Резервный режим" : STATUS_LABELS[connectionStatus];
   const overlayVisible = connectionStatus !== "connected" || !hasFrame;
   const overlayText =
     connectionStatus === "connected"
-      ? "Запуск удалённого браузера…"
+      ? videoStatus
       : connectionMessage ??
         (connectionStatus === "error"
           ? "Соединение потеряно"
@@ -1535,7 +1592,7 @@ export function WorkspacePage({
   const overlaySpinner =
     connectionStatus === "connecting" ||
     connectionStatus === "reconnecting" ||
-    (connectionStatus === "connected" && !hasFrame);
+    (connectionStatus === "connected" && !hasFrame && playback.phase !== "failed");
 
   return (
     <div className="workspace-shell" ref={shellRef}>
@@ -1618,11 +1675,12 @@ export function WorkspacePage({
           </button>
           <div className="toolbar-actions">
             <span
-              className={`conn-pill ${connectionStatus}`}
-              title={connectionMessage ?? STATUS_LABELS[connectionStatus]}
+              className={`conn-pill ${connectionStatus}${fallback ? " fallback" : ""}`}
+              title={connectionMessage ?? connectionLabel}
+              aria-label={connectionMessage ?? connectionLabel}
             >
               <span className="conn-dot" aria-hidden="true" />
-              <span className="conn-text">{STATUS_LABELS[connectionStatus]}</span>
+              <span className="conn-text">{connectionLabel}</span>
             </span>
             <button
               type="button"
@@ -1770,9 +1828,11 @@ export function WorkspacePage({
           </div>
         ) : null}
         <div className="browser-area" ref={viewportRef}>
-          <canvas
-            ref={canvasRef}
-            className="browser-canvas"
+          <div
+            ref={screenRef}
+            className="browser-screen"
+            data-transport={playback.transport}
+            data-state={playback.phase}
             role="img"
             aria-label="Удалённый экран браузера"
             tabIndex={-1}
@@ -1782,8 +1842,19 @@ export function WorkspacePage({
             onPointerCancel={pointerUp}
             onLostPointerCapture={pointerLostCapture}
             onContextMenu={(event) => event.preventDefault()}
-            onWheel={(event) => event.preventDefault()}
-          />
+          >
+            <video
+              ref={videoRef}
+              className="browser-video"
+              autoPlay
+              muted
+              playsInline
+              disablePictureInPicture
+              disableRemotePlayback
+              aria-hidden="true"
+            />
+            <canvas ref={canvasRef} className="browser-canvas" aria-hidden="true" />
+          </div>
           {overlayVisible ? (
             <div className="browser-overlay" role="status" aria-live="polite">
               {overlaySpinner ? <span className="spinner large" aria-hidden="true" /> : null}

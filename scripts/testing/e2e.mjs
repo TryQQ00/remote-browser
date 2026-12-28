@@ -70,6 +70,13 @@ async function waitForOnline(page, timeout = 90_000) {
     null,
     { timeout },
   );
+  if (process.env.E2E_EXPECT_WEBRTC === "1") {
+    await page.waitForFunction(() => {
+      const video = document.querySelector("video.browser-video");
+      return document.querySelector(".browser-screen[data-transport=webrtc][data-state=playing]") &&
+        video?.videoWidth > 0 && video.currentTime > 0 && video.srcObject?.active;
+    }, null, { timeout: 30_000 });
+  }
 }
 
 async function waitForTabTitle(page, title, timeout = 30_000) {
@@ -130,7 +137,7 @@ async function waitForNewEmployeeConnection(adminApi, userId, previousId, timeou
 async function main() {
   const adminApi = await request.newContext({ baseURL: BASE_URL });
   const employeeApi = await request.newContext({ baseURL: BASE_URL });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, channel: process.env.E2E_BROWSER_CHANNEL });
   let adminPage;
   let employeePage;
   const suffix = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;

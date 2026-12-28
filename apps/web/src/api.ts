@@ -22,6 +22,7 @@ export interface User {
 export interface AuthResponse {
   user: User;
   csrfToken: string;
+  openAdminStatus?: boolean;
 }
 
 export interface MeResponse {
@@ -210,6 +211,7 @@ export interface AdminStatusResponse {
     uptimeSeconds: number;
     slotsConfigured: number;
     slotsAssigned: number;
+    capacity: { active: number; reserved: number; available: number; limit: number };
     connections: number;
     activeAuthSessions: number;
     files: { count: number; totalBytes: number };

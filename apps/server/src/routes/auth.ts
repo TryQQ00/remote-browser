@@ -44,14 +44,13 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
 
   const issueSession = (
     request: { headers: Record<string, string | string[] | undefined>; ip: string },
-    reply: Parameters<typeof setSessionCookie>[0],
     user: NonNullable<ReturnType<typeof store.findUserById>>,
     authMethod: "password" | "telegram",
-  ): { csrfToken: string } => {
+  ) => {
     const { token, tokenHash } = createSessionToken();
     const csrfToken = createCsrfToken();
     const expiresAt = new Date(Date.now() + config.sessionTtlMs).toISOString();
-    store.createAuthSession({
+    const sessionId = store.createAuthSession({
       userId: user.id,
       tokenHash,
       csrfToken,
@@ -61,8 +60,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       authMethod,
     });
     store.recordLogin(user.id);
-    setSessionCookie(reply, config, token);
-    return { csrfToken };
+    return { csrfToken, token, sessionId };
   };
 
   app.post("/api/auth/login", async (request, reply) => {
@@ -107,7 +105,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     }
 
     rateLimiter.recordSuccess(ip, user.username);
-    const { csrfToken } = issueSession(request, reply, user, "password");
+    const { csrfToken, token } = issueSession(request, user, "password");
+    setSessionCookie(reply, config, token);
     store.audit({
       actorUserId: user.id,
       actorUsername: user.username,
@@ -154,27 +153,24 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (!parsed.success) {
       throw new HttpError(400, "invalid_magic_link", "Ссылка недействительна или истекла");
     }
-    const record = store.consumeMagicLink(hashSessionToken(parsed.data.token));
-    if (!record) {
-      throw new HttpError(400, "invalid_magic_link", "Ссылка недействительна или истекла");
-    }
-    const user = store.findUserById(record.userId);
-    if (!user || user.disabled === 1) {
-      throw new HttpError(400, "invalid_magic_link", "Ссылка недействительна или истекла");
-    }
-    const employeeAllowed =
-      user.role === "employee" &&
-      user.telegram_login_enabled === 1 &&
-      user.telegram_user_id !== null;
-    const adminAllowed =
-      user.role === "admin" &&
-      config.telegramAdminId !== null &&
-      config.telegramAdminId !== undefined &&
-      user.username === (config.telegramAdminUsername ?? "admin");
-    if (!employeeAllowed && !adminAllowed) {
-      throw new HttpError(400, "invalid_magic_link", "Ссылка недействительна или истекла");
-    }
-    const { csrfToken } = issueSession(request, reply, user, "telegram");
+    // Keep redemption, admission and the reservation synchronous. The limit
+    // can change between issuing and opening a link, or before WS auth.
+    const { user, workspace, session } = store.redeemMagicLink(
+      hashSessionToken(parsed.data.token),
+      (user) => {
+        const allowed = user?.role === "admin"
+          ? Boolean(config.telegramAdminId) && user.username === (config.telegramAdminUsername ?? "admin")
+          : user?.telegram_login_enabled === 1 && user.telegram_user_id !== null;
+        if (!user || user.disabled === 1 || !allowed) {
+          throw new HttpError(400, "invalid_magic_link", "Ссылка недействительна или истекла");
+        }
+        if (user.role === "employee") manager.capacity.assertAvailable(user.id);
+        const workspace = user.role === "employee" ? ctx.workspaces.ensureForUser(user.id).workspace : null;
+        return { user, workspace, session: issueSession(request, user, "telegram") };
+      },
+    );
+    if (workspace) manager.capacity.reserve(user.id, session.sessionId, workspace.id, 30_000);
+    setSessionCookie(reply, config, session.token);
     store.audit({
       actorUserId: user.id,
       actorUsername: user.username,
@@ -185,7 +181,9 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     request.log.info({ userId: user.id }, "user signed in via telegram");
     return {
       user: toPublicUserForSession(user, { auth_method: "telegram" }),
-      csrfToken,
+      csrfToken: session.csrfToken,
+      openAdminStatus: user.role === "admin" &&
+        (!manager.capacity.canEnter(user.id) || !ctx.workspaces.hasSlotForUser(user.id)),
     };
   });
 

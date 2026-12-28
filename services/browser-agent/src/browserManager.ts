@@ -53,6 +53,7 @@ import {
   type FocusMetadata,
 } from "./focusTracker.js";
 import { LatestFramePump } from "./framePump.js";
+import { VideoSender } from "./media.js";
 import { normalizeNavigationUrl, UrlRejectedError } from "./urlGuard.js";
 
 const CLIPBOARD_INIT_SCRIPT = `
@@ -223,6 +224,7 @@ function isMoveMessage(message: ClientMessage): boolean {
 }
 
 interface ClientSession {
+  video: VideoSender | null;
   id: string;
   ws: WebSocket;
   workspaceId: string;
@@ -339,6 +341,7 @@ export class BrowserManager {
       clearTimeout(initTimer);
       this.sockets.delete(ws);
       if (session) {
+        session.video?.close();
         session.framePump?.close();
         session.framePump = null;
         if (session.moveTimer) {
@@ -378,6 +381,7 @@ export class BrowserManager {
         return;
       }
       session = {
+        video: null,
         id: randomUUID(),
         ws,
         workspaceId: parsed.data.workspaceId,
@@ -427,6 +431,7 @@ export class BrowserManager {
   }
 
   private handleInitFailure(session: ClientSession, error: unknown): void {
+    session.video?.close();
     const code = error instanceof UrlRejectedError ? "invalid_url" : "browser_start_failed";
     this.logger.debug("init_failed_detail", {
       name: error instanceof Error ? error.name : "unknown",
@@ -466,6 +471,10 @@ export class BrowserManager {
       return;
     }
     const message = parsed.data;
+    if (message.type.startsWith("rtc.")) {
+      if (session.ready) session.video?.handle(message);
+      return;
+    }
     if (message.type === "ping") {
       this.sendJson(session, { type: "pong", nonce: message.nonce });
       return;
@@ -536,6 +545,7 @@ export class BrowserManager {
     if (session.ws.readyState !== WebSocket.OPEN) return;
     const previous = this.client;
     if (previous && previous !== session) {
+      previous.video?.close();
       previous.ready = false;
       try {
         previous.ws.close(1000, "replaced");
@@ -581,6 +591,27 @@ export class BrowserManager {
     if (session.ws.readyState !== WebSocket.OPEN || this.client !== session) {
       if (!this.client) this.scheduleIdleSuspend();
       return;
+    }
+    if (init.webrtc) {
+      session.video = new VideoSender(
+        event => { if (this.client === session) this.sendJson(session, event); },
+        reason => {
+          if (this.client !== session || !session.ready) return;
+          if (init.fallback === false) {
+            this.sendError(session, "media_failed", "Видеопоток недоступен");
+            return;
+          }
+          session.video = null;
+          this.sendJson(session, { type: "rtc.fallback", reason });
+          void this.enqueueMutation(async () => {
+            if (this.client !== session || !session.ready) return;
+            const tab = this.activeTabInternal();
+            if (!tab) return;
+            await this.startScreencastInternal(tab);
+            await this.sendScreenshotInternal(tab);
+          }).catch(() => this.logger.warn("fallback_failed"));
+        },
+      );
     }
     await this.attachClient(session, launched);
   }
@@ -957,6 +988,7 @@ export class BrowserManager {
 
   private handleContextClosedUnexpectedly(context: BrowserContext): void {
     if (this.disposing || this.context !== context) return;
+    this.client?.video?.close();
     this.logger.error("browser_crashed");
     void this.persistTabsNow();
     const external = this.externalChrome;
@@ -1232,6 +1264,7 @@ export class BrowserManager {
       return;
     }
     this.previousActiveTabId = previous;
+    this.client?.video?.pause();
     const previousTab = previous ? this.tabs.get(previous) : undefined;
     if (previousTab && !previousTab.removed) {
       await this.stopScreencastInternal(previousTab);
@@ -1264,6 +1297,7 @@ export class BrowserManager {
 
   private async removeTabInternal(tab: TabState, pageAlreadyClosed: boolean): Promise<void> {
     if (tab.removed) return;
+    if (tab.active) this.client?.video?.pause();
     tab.removed = true;
     if (tab.screencastActive) {
       await this.stopScreencastInternal(tab);
@@ -1351,6 +1385,10 @@ export class BrowserManager {
 
   private async startScreencastInternal(tab: TabState): Promise<void> {
     if (!this.client?.ready || this.client.hidden || this.activeTabId !== tab.id || tab.removed) return;
+    if (this.client.video) {
+      await this.client.video.show(tab.cdp, this.externalChrome?.process.pid, this.viewport, this.client.quality);
+      return;
+    }
     if (tab.screencastActive) return;
     this.clearPendingScreencastFrame();
     this.lastFrameSentAt = 0;
@@ -1388,7 +1426,7 @@ export class BrowserManager {
 
   private async sendScreenshotInternal(tab: TabState): Promise<void> {
     const session = this.client;
-    if (!session?.ready || session.hidden || tab.removed) return;
+    if (!session?.ready || session.video || session.hidden || tab.removed) return;
     this.clearPendingScreencastFrame();
     try {
       const preset = STREAM_PRESETS[session.quality];
@@ -1404,7 +1442,7 @@ export class BrowserManager {
   }
 
   private sendFrame(session: ClientSession, jpeg: Buffer): void {
-    if (!session.ready || !session.framePump) return;
+    if (!session.ready || session.video || !session.framePump) return;
     const frame = Buffer.allocUnsafe(jpeg.length + 1);
     frame[0] = BINARY_FRAME_JPEG;
     jpeg.copy(frame, 1);
@@ -1474,11 +1512,17 @@ export class BrowserManager {
 
   private async handleCommand(session: ClientSession, message: ClientMessage): Promise<void> {
     if (this.client !== session || !this.context) return;
+    session.video?.handle(message);
     this.logger.debug("browser_command", { command: message.type });
     switch (message.type) {
       case "resize": {
+        if (this.viewport.width === message.width && this.viewport.height === message.height) return;
         this.viewport = normalizeViewport(message.width, message.height);
-        await this.enqueueMutation(() => this.applyViewportToActiveInternal());
+        await this.enqueueMutation(async () => {
+          const tab = this.activeTabInternal();
+          if (session.video && tab && !session.hidden) await this.startScreencastInternal(tab);
+          else await this.applyViewportToActiveInternal();
+        });
         this.sendJson(session, {
           type: "viewport",
           width: this.viewport.width,
@@ -1697,6 +1741,7 @@ export class BrowserManager {
       }
       case "stream": {
         session.quality = message.quality;
+        if (session.video) return;
         await this.enqueueMutation(async () => {
           const tab = this.activeTabInternal();
           if (!tab) return;
@@ -1707,6 +1752,16 @@ export class BrowserManager {
       }
       case "visibility": {
         session.hidden = message.hidden;
+        if (session.video) {
+          if (session.hidden) session.video.pause();
+          else await this.enqueueMutation(async () => {
+            const active = this.activeTabInternal();
+            if (!active || this.client !== session) return;
+            await this.startScreencastInternal(active);
+            this.scheduleFocusRefresh(active, 60);
+          });
+          return;
+        }
         await this.enqueueMutation(async () => {
           const tab = this.activeTabInternal();
           if (!tab) return;
@@ -2046,6 +2101,7 @@ export class BrowserManager {
   }
 
   private async disposeBrowserInternal(wipe: boolean): Promise<void> {
+    this.client?.video?.close();
     const context = this.context;
     const external = this.externalChrome;
     if (!context && !external) {
@@ -2125,6 +2181,7 @@ export class BrowserManager {
   }
 
   async shutdown(): Promise<void> {
+    this.client?.video?.close();
     this.logger.info("shutdown");
     for (const socket of Array.from(this.sockets)) {
       try {

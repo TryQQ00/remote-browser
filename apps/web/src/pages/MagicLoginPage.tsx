@@ -36,8 +36,8 @@ export function MagicLoginPage() {
     setBusy(true);
     setError(null);
     try {
-      await auth.loginWithMagicToken(token);
-      navigate("/workspace", { replace: true });
+      const destination = await auth.loginWithMagicToken(token);
+      navigate(destination, { replace: true });
     } catch (caught) {
       setError(
         caught instanceof ApiError

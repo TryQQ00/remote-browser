@@ -3,21 +3,21 @@ import type {
   ServerEvent,
 } from "@rb/protocol";
 import { ApiError, apiRequest } from "./api";
+import { StreamPlayer, type PlaybackState } from "./media/streamPlayer";
 
 export type ConnectionStatus = "connecting" | "reconnecting" | "connected" | "error";
 
-export interface TransportStats {
-  transport: "websocket";
+export interface JpegStats {
   framesReceived: number;
   bytesReceived: number;
   lastFrameAt: number | null;
   rttMs: number | null;
-  ready: boolean;
 }
 
 export interface ConnectionCallbacks {
   onEvent: (event: ServerEvent) => void;
   onFrame: (data: ArrayBuffer) => void;
+  onPlayback: (state: PlaybackState) => void;
   onStatus: (status: ConnectionStatus, message: string | null) => void;
   onAuthExpired: () => void;
   onAuthRefresh: () => void;
@@ -46,7 +46,9 @@ function websocketUrl(): string {
  * in a URL, so access logs do not receive credentials.
  */
 export class BrowserConnection {
+  readonly player: StreamPlayer;
   private ws: WebSocket | null = null;
+  private generation = 0;
   private running = false;
   private ready = false;
   private attempt = 0;
@@ -61,30 +63,32 @@ export class BrowserConnection {
   private pingNonce = 0;
   private readonly onVisibilityChange = (): void => {
     this.send({ type: "visibility", hidden: document.hidden });
+    if (!document.hidden) this.player.resume();
   };
 
   constructor(
     private readonly callbacks: ConnectionCallbacks,
-    private readonly options: { preparationSlotId?: string } = {},
-  ) {}
+    private readonly options: { video: HTMLVideoElement; preparationSlotId?: string },
+  ) {
+    this.player = new StreamPlayer(options.video, (message) => this.send(message), callbacks.onPlayback);
+  }
 
   get isReady(): boolean {
     return this.ready;
   }
 
-  getTransportStats(): TransportStats {
+  getJpegStats(): JpegStats {
     return {
-      transport: "websocket",
       framesReceived: this.framesReceived,
       bytesReceived: this.frameBytesReceived,
       lastFrameAt: this.lastFrameAt,
       rttMs: this.lastRttMs,
-      ready: this.ready,
     };
   }
 
   ping(): void {
     if (!this.ready) return;
+    if (this.pingTimes.size > 10) this.pingTimes.clear();
     this.pingNonce += 1;
     const nonce = this.pingNonce;
     if (this.send({ type: "ping", nonce })) {
@@ -101,6 +105,8 @@ export class BrowserConnection {
   }
 
   stop(): void {
+    this.generation++;
+    this.player.reset(false);
     this.running = false;
     this.ready = false;
     this.pingTimes.clear();
@@ -168,6 +174,13 @@ export class BrowserConnection {
   }
 
   private setStatus(status: ConnectionStatus, message: string | null = null): void {
+    if (status !== "connected") {
+      this.player.reset();
+      this.framesReceived = 0;
+      this.frameBytesReceived = 0;
+      this.lastFrameAt = null;
+      this.lastRttMs = null;
+    }
     this.callbacks.onStatus(status, message);
   }
 
@@ -184,6 +197,7 @@ export class BrowserConnection {
 
   private async connect(): Promise<void> {
     if (!this.running) return;
+    const generation = ++this.generation;
     this.setStatus(this.attempt === 0 ? "connecting" : "reconnecting");
     let ticket: string;
     try {
@@ -195,7 +209,7 @@ export class BrowserConnection {
       });
       ticket = response.ticket;
     } catch (error) {
-      if (!this.running) return;
+      if (!this.running || this.generation !== generation) return;
       if (error instanceof ApiError) {
         if (error.status === 401) {
           this.running = false;
@@ -218,7 +232,7 @@ export class BrowserConnection {
       this.scheduleReconnect(5_000);
       return;
     }
-    if (!this.running) return;
+    if (!this.running || this.generation !== generation) return;
 
     let ws: WebSocket;
     try {
@@ -258,6 +272,11 @@ export class BrowserConnection {
         }
         if (!parsed || typeof parsed !== "object") return;
         const message = parsed as ServerEvent;
+        if (typeof message.type !== "string") return;
+        if (message.type.startsWith("rtc.")) {
+          if (this.ready) this.player.handle(message);
+          return;
+        }
         if (message.type === "ready") {
           this.ready = true;
           this.attempt = 0;
@@ -287,7 +306,7 @@ export class BrowserConnection {
         this.callbacks.onEvent(message);
         return;
       }
-      if (event.data instanceof ArrayBuffer) {
+      if (this.ready && this.player.acceptsJpeg && event.data instanceof ArrayBuffer) {
         this.framesReceived += 1;
         this.frameBytesReceived += event.data.byteLength;
         this.lastFrameAt = performance.now();

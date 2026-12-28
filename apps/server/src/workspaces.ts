@@ -43,6 +43,12 @@ export class WorkspaceService {
     return constantTimeEqual(this.tokenFor(workspaceId), token);
   }
 
+  hasSlotForUser(userId: string): boolean {
+    const assigned = this.store.getWorkspaceByUserId(userId);
+    return Boolean(assigned && this.slotsById.has(assigned.slot_id)) ||
+      this.getActiveSlotCount() < this.slotsById.size;
+  }
+
   ensureForUser(userId: string, preferNotSlotId?: string): EnsuredWorkspace {
     const existing = this.store.getWorkspaceByUserId(userId);
     if (existing) {

@@ -1,0 +1,24 @@
+# Optional overlay. No shared Docker network or public relay port publishing.
+# The only permitted peer is the local ICE-lite listener on the public IP.
+services:
+  turn:
+    image: coturn/coturn:4.7.0@sha256:a00afb5b4890de4df22bbe70379c6b316685dffee297d53cac1271dcb91fab93
+    restart: unless-stopped
+    network_mode: host
+    user: "65534:65534"
+    entrypoint: ["turnserver"]
+    command: ["-c", "/run/turnserver.conf"]
+    volumes:
+      - ./.secrets/turnserver.conf:/run/turnserver.conf:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    mem_limit: 192m
+    cpus: 0.30
+    pids_limit: 64
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: { max-size: "2m", max-file: "2" }

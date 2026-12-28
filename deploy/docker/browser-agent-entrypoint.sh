@@ -18,7 +18,8 @@ case "${BROWSER_ENGINE:-chromium}" in
     mkdir -p /tmp/.X11-unix "$XDG_RUNTIME_DIR"
     chmod 700 "$XDG_RUNTIME_DIR"
 
-    Xvfb "$DISPLAY" -screen 0 1920x1080x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
+    # Leave room for Chrome's frame around a full 1920x1200 logical viewport.
+    Xvfb "$DISPLAY" -screen 0 2048x1360x24 -nolisten tcp >/tmp/xvfb.log 2>&1 &
     xvfb_pid=$!
     display_number="${DISPLAY#:}"
     ready=0

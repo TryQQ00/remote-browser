@@ -634,6 +634,10 @@ textarea:focus-visible,
   background: var(--success);
 }
 
+.conn-pill.fallback .conn-dot {
+  background: var(--warning);
+}
+
 .conn-pill.connecting .conn-dot,
 .conn-pill.reconnecting .conn-dot {
   background: var(--warning);
@@ -789,16 +793,28 @@ textarea:focus-visible,
   background: var(--canvas);
 }
 
-.browser-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
+.browser-screen {
+  position: absolute;
+  inset: 0;
   background: #000;
-  object-fit: contain;
   outline: none;
   touch-action: none;
   user-select: none;
   cursor: default;
+}
+
+.browser-video,
+.browser-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.browser-screen[data-transport="webrtc"] .browser-canvas,
+.browser-screen[data-transport="websocket"] .browser-video {
+  display: none;
 }
 
 .browser-overlay {

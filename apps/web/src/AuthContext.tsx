@@ -24,7 +24,7 @@ interface AuthContextValue {
   telegramBotUsername: string | null;
   refresh: () => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
-  loginWithMagicToken: (token: string) => Promise<void>;
+  loginWithMagicToken: (token: string) => Promise<"/admin/status" | "/workspace">;
   logout: () => Promise<void>;
   clearSession: () => void;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
@@ -83,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
     setStatus("authenticated");
   }, []);
 
-  const loginWithMagicToken = useCallback(async (token: string): Promise<void> => {
+  const loginWithMagicToken = useCallback(async (token: string): Promise<"/admin/status" | "/workspace"> => {
     const data = await apiRequest<AuthResponse>("/api/auth/magic-link/consume", {
       method: "POST",
       body: { token },
@@ -91,6 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }): ReactNode {
     setCsrfToken(data.csrfToken);
     setUser(data.user);
     setStatus("authenticated");
+    return data.openAdminStatus ? "/admin/status" : "/workspace";
   }, []);
 
   const logout = useCallback(async (): Promise<void> => {

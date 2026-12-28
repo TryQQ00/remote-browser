@@ -15,6 +15,7 @@ export interface TelegramBotStatus {
   admin: boolean;
   displayName: string | null;
   workspaceAssigned: boolean;
+  workspaceAvailable: boolean;
   connected: boolean;
   activeSessions: number;
   lastLoginAt: string | null;
@@ -66,6 +67,7 @@ export class TelegramService {
         admin: false,
         displayName: null,
         workspaceAssigned: false,
+        workspaceAvailable: false,
         connected: false,
         activeSessions: 0,
         lastLoginAt: null,
@@ -86,6 +88,8 @@ export class TelegramService {
       admin: user.role === "admin",
       displayName: user.display_name,
       workspaceAssigned: Boolean(this.store.getWorkspaceByUserId(user.id)),
+      workspaceAvailable: authorized && this.manager.capacity.canEnter(user.id) &&
+        this.workspaces.hasSlotForUser(user.id),
       connected: this.manager.hasConnections(user.id),
       activeSessions,
       lastLoginAt: user.last_login_at,
@@ -110,8 +114,8 @@ export class TelegramService {
     if (!rate.allowed) {
       throw new HttpError(429, "telegram_rate_limited", "Слишком часто. Попробуйте чуть позже");
     }
-    // A new employee receives the sticky slot on first browser access, just
-    // like a regular web login. If all slots are busy, the bot reports it.
+    // Check here for immediate bot feedback, and again at actual redemption.
+    this.manager.capacity.assertAvailable(user.id);
     const ensured = this.workspaces.ensureForUser(user.id);
     const rawToken = generateOpaqueToken(32);
     const expiresAt = new Date(Date.now() + this.config.magicLinkTtlMs).toISOString();
@@ -163,7 +167,7 @@ export class TelegramService {
     if (!rate.allowed) {
       throw new HttpError(429, "telegram_rate_limited", "Слишком часто. Попробуйте чуть позже");
     }
-    const ensured = this.workspaces.ensureForUser(user.id);
+    // The administration panel must remain accessible with all seats busy.
     const rawToken = generateOpaqueToken(32);
     const expiresAt = new Date(Date.now() + this.config.magicLinkTtlMs).toISOString();
     this.store.createMagicLink(user.id, hashSessionToken(rawToken), expiresAt);
@@ -172,7 +176,7 @@ export class TelegramService {
       action: "admin_magic_link_issued",
       targetUserId: user.id,
       targetUsername: user.username,
-      details: { slotId: ensured.slot.id, expiresAt },
+      details: { expiresAt },
     });
     return {
       url: `${this.config.publicOrigin}/magic#t=${encodeURIComponent(rawToken)}`,

@@ -620,6 +620,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       const params = z.object({ id: z.string().uuid() }).safeParse(request.params);
       if (!params.success) throw new HttpError(404, "user_not_found", "Пользователь не найден");
       const prepared = await workspaces.runExclusive("workspace-admin", async () => {
+        manager.capacity.assertAvailable(actor.user.id);
         const result = workspaces.prepareForUser(actor.user.id, params.data.id);
         if (result.created) {
           store.audit({
@@ -944,6 +945,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
           uptimeSeconds: Math.floor(process.uptime()),
           slotsConfigured: config.slots.length,
           slotsAssigned: store.listWorkspaces().length,
+          capacity: manager.capacity.snapshot(),
           connections: manager.listConnections().length,
           activeAuthSessions: store.listActiveAuthSessions().length,
           files: {

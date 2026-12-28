@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>rb-workload</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; color: #141414; background: white; font: 15px/1.5 Arial, sans-serif }
+    main { max-width: 1032px; margin: auto; padding: 7vh 6vw 40px }
+    #marker { position: fixed; z-index: 1; left: 0; top: 0; width: 8vw; height: 6vh }
+    header { color: #61666d; font-size: 12px; letter-spacing: .06em }
+    h1 { font-size: clamp(20px, 3vw, 29px); margin: 6px 0 16px }
+    h2 { font-size: 17px; margin: 20px 0 8px; border-top: 1px solid #aeb8bf; padding-top: 9px }
+    p { margin: 6px 0 }
+    ol { padding-left: 21px }
+    .small { color: black; font-size: 11px }
+    .gray { color: #73777b; font-size: 13px }
+    code, pre { font: 13px/1.45 monospace }
+    pre { padding: 12px; background: #f5f7fa; border-left: 3px solid #087659; white-space: pre-wrap }
+    table { width: 100%; border-collapse: collapse; font-size: 13px }
+    td, th { text-align: left; padding: 6px; border-bottom: 1px solid #d5dadf }
+    td:last-child, th:last-child { text-align: right; font-variant-numeric: tabular-nums }
+    #edit { position: fixed; top: 18vh; left: 10vw; height: 23vh; width: 80vw; padding: 12px; font: 16px/1.5 monospace }
+    .typing article { margin-top: 32vh }
+    #reply { max-height: 48vh; overflow: hidden; overflow-wrap: anywhere }
+    #reply::after { content: "▌"; color: #1766d3 }
+    [hidden] { display: none }
+  </style>
+</head>
+<body>
+  <div id="marker"></div>
+  <main>
+    <header>ТЕСТОВЫЙ ДОКУМЕНТ · <span id="worker"></span></header>
+    <h1>Сводка по проекту</h1>
+    <textarea id="edit" aria-label="Заметка" autocomplete="off" spellcheck="false" hidden></textarea>
+    <p id="reply" hidden></p>
+    <article>
+      <p class="small">11 px · Бумага, графит, тёмно-синяя тушь. ABCxyz, 0123456789, Il1 | O0.</p>
+      <p class="gray">13 px · Контроль тонких линий, цветных значков и серых подписей.</p>
+      <p>15 px · Сравните пробелы, толщину штрихов и читаемость мелкого шрифта.</p>
+      <h2>Проверка материалов</h2>
+      <table>
+        <thead><tr><th>Название</th><th>Этап</th><th>Число</th></tr></thead>
+        <tbody>
+          <tr><td><span style="color:#008353">●</span> Текст</td><td>Готов</td><td>1 254</td></tr>
+          <tr><td><span style="color:#e24d28">▲</span> Подписи</td><td>В работе</td><td>98</td></tr>
+          <tr><td><span style="color:#1555db">◆</span> Схемы</td><td>Проверка</td><td>32</td></tr>
+        </tbody>
+      </table>
+      <pre><code>const items = totals.map((x, i) =&gt; ({
+  index: i, value: x / 100
+}))</code></pre>
+      <ol>
+        <li>Откройте первую главу и сверьте заголовок.</li>
+        <li>Проверьте числа в правом столбце.</li>
+        <li>Сопоставьте текст с оригиналом.</li>
+      </ol>
+    </article>
+  </main>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const mode = params.get("mode") || "read";
+    const worker = Number(params.get("worker") || 1);
+    const seq = Number(params.get("seq") || 0);
+    document.body.className = mode;
+    document.getElementById("worker").textContent = String(worker);
+    document.getElementById("marker").style.backgroundColor = ["#e6194b", "#3cb44b", "#4363d8"][worker - 1];
+    // The test runner sees counters through ordinary tab metadata only.
+    const report = count => { document.title = ["rb-workload", mode, worker, seq, count].join("-"); };
+    report(0);
+    if (mode === "typing") {
+      const field = document.getElementById("edit");
+      field.hidden = false;
+      field.addEventListener("input", () => report(field.value.length));
+    }
+    if (mode === "scroll") {
+      const article = document.querySelector("article");
+      for (let i = 2; i <= 25; i++) {
+        const next = article.cloneNode(true);
+        next.querySelector("h2").textContent += " · " + i;
+        article.parentElement.append(next);
+      }
+      let count = 0;
+      window.addEventListener("scroll", () => report(++count), { passive: true });
+    }
+    if (mode === "reply") {
+      const reply = document.getElementById("reply");
+      reply.hidden = false;
+      const words = ("Сначала определим объём работы. В первом разделе мы проверим каждое значение, " +
+        "а затем сравним результаты и запишем наблюдения в итоговую таблицу. ").trim().split(" ");
+      let n = 0;
+      setInterval(() => {
+        reply.append(words[n++ % words.length] + " ");
+        if (reply.childNodes.length > 240) reply.firstChild.remove();
+        reply.scrollTop = reply.scrollHeight;
+        report(n);
+      }, 110);
+    }
+  </script>
+</body>
+</html>

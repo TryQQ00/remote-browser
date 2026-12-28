@@ -1,5 +1,9 @@
+import type { PlaybackState, StreamPlayer } from "../media/streamPlayer";
+
 export interface StreamDiagnosticsData {
-  transport: string;
+  playback: PlaybackState;
+  receiver: StreamPlayer["stats"]["receiver"];
+  encoder: StreamPlayer["stats"]["encoder"];
   connection: string;
   rttMs: number | null;
   fps: number;
@@ -23,9 +27,16 @@ export function StreamDiagnostics({
   onClose: () => void;
 }) {
   if (!visible) return null;
+  const { playback, receiver, encoder } = data;
+  const rtc = playback.transport === "webrtc";
+  const ice = receiver?.localType && receiver.remoteType
+    ? `${receiver.localType} → ${receiver.remoteType}`
+    : null;
   const rows: Array<[string, string]> = [
-    ["Транспорт", data.transport],
+    ["Транспорт", rtc ? "WebRTC" : "WebSocket"],
+    ["Кодек", rtc ? receiver?.codec ?? "—" : "JPEG"],
     ["Соединение", data.connection],
+    ["Состояние потока", playback.phase],
     ["RTT", formatValue(data.rttMs, " ms")],
     ["FPS", data.fps.toFixed(1)],
     ["Битрейт", `${Math.round(data.bitrateKbps)} кбит/с`],
@@ -33,6 +44,27 @@ export function StreamDiagnostics({
     ["Последний кадр", formatValue(data.lastFrameAgeMs, " ms")],
     ["Кадров получено", String(data.framesReceived)],
   ];
+  if (rtc) {
+    rows.push(
+      ["Jitter", formatValue(receiver?.jitterMs ?? null, " ms")],
+      ["Потери пакетов", receiver?.lossPct != null ? `${receiver.lossPct.toFixed(2)} %` : "—"],
+      ["Пропущено кадров", formatValue(receiver?.framesDropped ?? null, "")],
+      ["Зависаний", formatValue(receiver?.freezeCount ?? null, "")],
+      ["Пара ICE", ice ?? "—"],
+      ["Маршрут", ice ? (ice.includes("relay") ? "TURN" : "Direct") : "—"],
+      ["CPU энкодера", formatValue(encoder?.cpuPct ?? null, " %")],
+    );
+    if (encoder) {
+      rows.push(
+        ["Захват / кодирование", `${encoder.captureMs.toFixed(1)} / ${encoder.encodeMs.toFixed(1)} ms`],
+        ["Пропущено у отправителя", String(encoder.drops)],
+        ["CPU хоста", formatValue(encoder.hostCpuPct, " %")],
+        ["CPU steal", `${encoder.stealPct.toFixed(1)} %`],
+        ["Throttling", formatValue(encoder.throttlePct, " %")],
+      );
+    }
+  }
+  if (playback.fallbackReason) rows.push(["Причина сбоя", playback.fallbackReason]);
   return (
     <aside
       aria-label="Техническая диагностика потока"
@@ -41,7 +73,9 @@ export function StreamDiagnostics({
         top: 10,
         right: 10,
         zIndex: 8,
-        width: 210,
+        width: "min(285px, calc(100% - 20px))",
+        maxHeight: "calc(100% - 20px)",
+        overflowY: "auto",
         padding: "10px 12px",
         borderRadius: 10,
         border: "1px solid rgba(255,255,255,0.18)",
@@ -86,7 +120,7 @@ export function StreamDiagnostics({
           style={{ display: "flex", justifyContent: "space-between", gap: 8 }}
         >
           <span style={{ color: "#9aa2ae" }}>{label}</span>
-          <span style={{ fontVariantNumeric: "tabular-nums" }}>{value}</span>
+          <span style={{ fontVariantNumeric: "tabular-nums", overflowWrap: "anywhere" }}>{value}</span>
         </div>
       ))}
     </aside>

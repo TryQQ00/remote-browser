@@ -2,10 +2,8 @@
 
 ## Код проекта
 
-Код в этом репозитории создан по заказу владельца проекта. Публичная лицензия на
-него не навязывается; владелец может распоряжаться им по своему усмотрению. Если
-проект будет распространяться как продукт, владелец должен добавить собственную
-лицензию/договор.
+Владелец определяет условия передачи собственного кода с учётом лицензий
+включённых компонентов. Перед распространением согласуйте лицензию или договор.
 
 ## Основные сторонние компоненты
 
@@ -23,12 +21,39 @@
 | Playwright | управление Chromium | Apache-2.0 |
 | grammY | Telegram Bot API-клиент и long polling | MIT |
 | Chromium (в образе Playwright) | браузер | BSD-style и сторонние лицензии внутри Chromium |
+| [Google Chrome](https://www.google.com/chrome/terms/) | headed-браузер | условия Google Chrome |
+| [Pion WebRTC v4](https://github.com/pion/webrtc/blob/main/LICENSE) | ICE, DTLS, SRTP, RTCP | MIT |
+| [X.Org](https://www.x.org/releases/current/doc/xorg-docs/License.html) | Xvfb, Xlib, Composite, Damage | преимущественно MIT/X11, проверять по пакетам |
+| [GStreamer](https://gstreamer.freedesktop.org/documentation/frequently-asked-questions/licensing.html) | обработка видео | LGPL для ядра, внешние библиотеки лицензируются отдельно |
+| [libx264](https://github.com/mirror/x264/blob/master/x264.h) | H.264 через [x264enc](https://gstreamer.freedesktop.org/documentation/x264/index.html) | GPL-2.0-or-later в данной сборке |
+| [coturn](https://github.com/coturn/coturn/blob/master/LICENSE) | собственный TURN | BSD-3-Clause |
 | Squid | egress-прокси | GPL-2.0-or-later |
 | Nginx | TLS-терминация и reverse proxy на хосте | BSD-2-Clause |
 | Certbot | сертификаты Let's Encrypt | Apache-2.0 |
 | Docker Engine/Compose | контейнеры | Apache-2.0 |
 | Ubuntu 24.04 / Debian bookworm slim | базовые образы | различные открытые лицензии |
 | UFW, fail2ban | firewall и защита SSH на хосте | GPL/свободные лицензии |
+
+## Передача медиастека
+
+При работе через веб-интерфейс сотрудники получают поток. Бинарные файлы
+`rb-media`, GStreamer и x264 остаются на VPS. Передача образа заказчику —
+отдельный сценарий распространения. Различие разбирает
+[разработчик x264](https://mailman.videolan.org/pipermail/x264-devel/2011-September/008832.html).
+
+### Проверки перед передачей образов третьим лицам
+
+1. Приложите лицензии и copyright-уведомления Pion, зависимостей из
+   [go.mod](../services/media/go.mod) и системных пакетов. Для coturn сохраните
+   условия и отказ от гарантий. Не используйте название или имена авторов для
+   продвижения продукта без разрешения.
+2. Уточните применимость GPL к связке `rb-media`, GStreamer и libx264.
+   Подготовьте соответствующие исходники, инструкции сборки и тексты лицензий
+   для компонентов под GPL. Проверьте возможность замены библиотек под LGPL.
+   Если эти условия несовместимы с моделью поставки, рассмотрите
+   [коммерческую лицензию x264](https://mailman.videolan.org/pipermail/x264-devel/2010-July/007508.html).
+3. Отдельно проверьте право распространять Google Chrome и применимые
+   патентные требования H.264 для территории и способа использования.
 
 ## Что важно учитывать
 
@@ -66,5 +91,5 @@
 4. Проверить условия Anthropic отдельно — см.
    [claude-compliance.md](claude-compliance.md).
 
-Последнее обновление перечня: 18.12.2026. Это техническая памятка, а не юридическая
-консультация.
+Перечень обновлён 28.12.2026. Для юридической оценки конкретной поставки
+обратитесь к специалисту.

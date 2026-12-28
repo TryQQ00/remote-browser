@@ -19,6 +19,7 @@ function status(overrides: Partial<BotStatus> = {}): BotStatus {
     admin: false,
     displayName: "Алиса",
     workspaceAssigned: true,
+    workspaceAvailable: true,
     connected: false,
     activeSessions: 1,
     lastLoginAt: null,
@@ -27,6 +28,13 @@ function status(overrides: Partial<BotStatus> = {}): BotStatus {
 }
 
 describe("Telegram bot messages", () => {
+  test("a persistent profile does not imply a free seat", () => {
+    const busy = status({ workspaceAssigned: true, workspaceAvailable: false });
+    assert.match(welcomeMessage(busy), /временно заняты/);
+    assert.match(statusMessage(busy), /временно заняты/);
+    assert.doesNotMatch(statusMessage(busy), /готово/);
+  });
+
   test("authorized employees see a concise status without technical identifiers", () => {
     const text = statusMessage(status());
     assert.match(text, /Доступ активен/);

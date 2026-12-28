@@ -58,6 +58,13 @@ const browserServices = slotIds
     environment:
       NODE_ENV: production
       AGENT_ID: slot-${number}
+      WEBRTC_UDP_PORT: "${42000+number}"
+      WEBRTC_PUBLIC_IP: \${WEBRTC_PUBLIC_IP:-}
+      WEBRTC_DEFAULT_FPS: \${WEBRTC_DEFAULT_FPS:-18}
+      WEBRTC_MAX_FPS: \${WEBRTC_MAX_FPS:-30}
+      WEBRTC_DEFAULT_BITRATE_KBPS: \${WEBRTC_DEFAULT_BITRATE_KBPS:-1800}
+      WEBRTC_MAX_BITRATE_KBPS: \${WEBRTC_MAX_BITRATE_KBPS:-3000}
+      WEBRTC_ADAPTIVE_QUALITY: \${WEBRTC_ADAPTIVE_QUALITY:-true}
       AGENT_HOST: 0.0.0.0
       AGENT_PORT: "7001"
       APP_INTERNAL_URL: http://app:3000
@@ -97,7 +104,8 @@ const browserServices = slotIds
     shm_size: 256m
     pids_limit: 400
     mem_limit: 1g
-    cpus: 0.75
+    cpus: \${BROWSER_CPUS:-1.5}
+    cpu_shares: 768
     cap_drop:
       - ALL
     security_opt:
@@ -155,6 +163,14 @@ services:
       MAGIC_LINK_TTL_MINUTES: \${MAGIC_LINK_TTL_MINUTES:-5}
       TELEGRAM_INVITE_TTL_MINUTES: \${TELEGRAM_INVITE_TTL_MINUTES:-1440}
       BROWSER_SLOTS: "${browserSlots}"
+      MAX_ACTIVE_WORKSPACES: \${MAX_ACTIVE_WORKSPACES:-3}
+      WORKSPACE_RECONNECT_GRACE_SECONDS: \${WORKSPACE_RECONNECT_GRACE_SECONDS:-30}
+      STREAM_TRANSPORT: \${STREAM_TRANSPORT:-websocket}
+${slotIds.map(n => `      STREAM_TRANSPORT_SLOT_${n}: \${STREAM_TRANSPORT_SLOT_${n}:-}`).join("\n")}
+      WEBRTC_FALLBACK_ENABLED: \${WEBRTC_FALLBACK_ENABLED:-true}
+      WEBRTC_RELAY_ONLY: \${WEBRTC_RELAY_ONLY:-false}
+      TURN_URLS: \${TURN_URLS:-}
+      TURN_SECRET: \${TURN_SECRET:-}
       APP_INTERNAL_URL: http://app:3000
       START_URL: \${START_URL:-https://example.com/}
       MAX_UPLOAD_BYTES: \${MAX_UPLOAD_BYTES:-104857600}
@@ -170,6 +186,7 @@ services:
       TRUST_PROXY: "true"
     ports:
       - "127.0.0.1:3000:3000"
+${slotIds.map(n => `      - "\${WEBRTC_PUBLIC_IP:-127.0.0.1}:${42000+n}:${42000+n}/udp"`).join("\n")}
     volumes:
       - rb-data:/app/data
     networks:
