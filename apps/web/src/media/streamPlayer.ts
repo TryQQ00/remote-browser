@@ -17,8 +17,8 @@ export const INITIAL_PLAYBACK: PlaybackState = {
   fallbackReason: null,
 };
 
-const CONNECT_MS = 10_000;
-const STALL_MS = 7_000;
+const CONNECT_MS = 6_000;
+const STALL_MS = 4_000;
 const DISCONNECT_GRACE_MS = 2_500;
 const STABLE_MS = 60_000;
 

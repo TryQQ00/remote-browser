@@ -607,6 +607,9 @@ export class BrowserManager {
             if (this.client !== session || !session.ready) return;
             const tab = this.activeTabInternal();
             if (!tab) return;
+            // A resize can fail before X11 geometry measurement starts.
+            // The JPEG surface must match the advertised input coordinates.
+            await this.applyViewportToTabInternal(tab);
             await this.startScreencastInternal(tab);
             await this.sendScreenshotInternal(tab);
           }).catch(() => this.logger.warn("fallback_failed"));

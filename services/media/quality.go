@@ -20,8 +20,8 @@ type profile struct {
 }
 
 type adaptive struct {
-	level, bad, good int
-	since            time.Time
+	level, bad, good, quiet int
+	since                   time.Time
 }
 
 // Reduce frequency first, preserving native glyphs. Persistent congestion
@@ -83,17 +83,26 @@ func (a *adaptive) update(now time.Time, m measurements, n network) {
 	} else {
 		a.good = 0
 	}
+	if healthy && !busy && m.fps > 0 && m.fps <= 4 {
+		a.quiet++
+	} else {
+		a.quiet = 0
+	}
 	if now.Sub(a.since) < 8*time.Second {
 		return
 	}
 	switch {
 	case a.bad >= 2 && a.level < 3:
 		a.level++
+	case a.level > 1 && a.quiet >= 2:
+		// After scrolling stops restore native text without waiting for
+		// three full recovery cycles. Keep the reduced frame rate.
+		a.level = 1
 	case a.good >= 8 && a.level > 0:
 		a.level--
 	default:
 		return
 	}
 	a.since = now
-	a.bad, a.good = 0, 0
+	a.bad, a.good, a.quiet = 0, 0, 0
 }

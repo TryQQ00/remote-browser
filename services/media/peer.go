@@ -21,6 +21,8 @@ import (
 
 type emitFunc func(map[string]any)
 
+const playoutDelayURI = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
+
 type peer struct {
 	pc         *webrtc.PeerConnection
 	mux        ice.UDPMux
@@ -28,6 +30,8 @@ type peer struct {
 	packetizer rtp.Packetizer
 	emit       emitFunc
 	keyFrame   atomic.Bool
+	sender     *webrtc.RTPSender
+	playoutID  uint8
 
 	signals sync.Mutex
 	offered bool
@@ -63,6 +67,10 @@ func openPeer(port int, publicIP string, emit emitFunc) (*peer, error) {
 	}()
 	se.SetICEUDPMux(p.mux)
 	me := &webrtc.MediaEngine{}
+	if err := me.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: playoutDelayURI},
+		webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverDirectionSendonly); err != nil {
+		return nil, err
+	}
 	format := webrtc.RTPCodecCapability{
 		MimeType: webrtc.MimeTypeH264, ClockRate: 90000,
 		SDPFmtpLine:  "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
@@ -113,7 +121,8 @@ func openPeer(port int, publicIP string, emit emitFunc) (*peer, error) {
 	if err != nil {
 		return nil, err
 	}
-	go p.readFeedback(transceiver.Sender())
+	p.sender = transceiver.Sender()
+	go p.readFeedback(p.sender)
 	ok = true
 	return p, nil
 }
@@ -167,7 +176,18 @@ func (p *peer) answer(sdp string) error {
 	if media != 1 {
 		return errors.New("expected single screen")
 	}
-	return p.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: clean.String()})
+	if err := p.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: clean.String()}); err != nil {
+		return err
+	}
+	// Match the negotiated ID on every answer (including ICE restart).
+	// A browser may omit this extension and still play the video normally.
+	p.playoutID = 0
+	for _, ext := range p.sender.GetParameters().HeaderExtensions {
+		if ext.URI == playoutDelayURI && ext.ID > 0 && ext.ID < 15 {
+			p.playoutID = uint8(ext.ID)
+		}
+	}
+	return nil
 }
 
 func (p *peer) candidate(c webrtc.ICECandidateInit) error {
@@ -206,6 +226,13 @@ func (p *peer) write(au []byte, pts time.Duration) error {
 	timestamp := uint32(pts.Microseconds() * 9 / 100)
 	for _, packet := range p.packetizer.Packetize(au, 0) {
 		packet.Timestamp += timestamp
+		if p.playoutID != 0 {
+			// A silent, interactive screen has no A/V sync requirement.
+			// Request immediate presentation (min = max = 0 ms).
+			if err := packet.SetExtension(p.playoutID, []byte{0, 0, 0}); err != nil {
+				return err
+			}
+		}
 		if err := p.track.WriteRTP(packet); err != nil {
 			return err
 		}

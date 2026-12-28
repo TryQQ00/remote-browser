@@ -180,8 +180,11 @@ test("hidden tabs resume without spurious failures, then ICE restarts on the sam
 test("first-frame timeout permits one ICE restart, then sticky JPEG fallback", t => {
   const { player, peers, sent, states, advance } = setup(t);
   player.handle({ ...config, iceServers: [] });
-  advance(10_001);
-  advance(10_001);
+  advance(5_999);
+  assert.equal(sent.length, 0);
+  advance(2);
+  assert.equal(sent.at(-1)?.type, "rtc.restart");
+  advance(6_001);
   assert.deepEqual(sent.map(x => x.type), ["rtc.restart", "rtc.fallback"]);
   assert.equal(peers[0].closed, true);
   assert.equal(player.acceptsJpeg, true);

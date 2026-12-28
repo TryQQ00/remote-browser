@@ -73,6 +73,27 @@ func TestAdaptive(t *testing.T) {
 	}
 }
 
+func TestReadingRestoresTextAfterCooldown(t *testing.T) {
+	t.Setenv("WEBRTC_ADAPTIVE_QUALITY", "true")
+	start := time.Now()
+	a := adaptive{level: 3, since: start}
+	for i := 1; i <= 3; i++ {
+		a.update(start.Add(time.Duration(i)*2*time.Second), measurements{fps: 2}, network{})
+	}
+	if a.level != 3 {
+		t.Fatal("ignored cooldown")
+	}
+	a.update(start.Add(8*time.Second), measurements{fps: 2}, network{LossPct: 3})
+	a.update(start.Add(10*time.Second), measurements{fps: 2}, network{})
+	if a.level != 3 {
+		t.Fatal("restored quality too soon after packet loss")
+	}
+	a.update(start.Add(12*time.Second), measurements{fps: 2}, network{})
+	if a.level != 1 {
+		t.Fatal("text remains downscaled on a healthy static page")
+	}
+}
+
 func TestOfferAndCleanup(t *testing.T) {
 	events := make(chan map[string]any, 32)
 	p, err := openPeer(0, "203.0.113.57", func(e map[string]any) { events <- e })
@@ -89,7 +110,7 @@ func TestOfferAndCleanup(t *testing.T) {
 			t.Fatal("candidate before offer")
 		}
 		sdp := e["sdp"].(string)
-		for _, attr := range []string{"a=ice-lite", "H264/90000", "a=sendonly", "nack pli", "ccm fir", "a=ice-ufrag:"} {
+		for _, attr := range []string{"a=ice-lite", "H264/90000", "a=sendonly", "nack pli", "ccm fir", "a=ice-ufrag:", playoutDelayURI} {
 			if !strings.Contains(sdp, attr) {
 				t.Fatalf("missing %s", attr)
 			}
@@ -209,13 +230,28 @@ func TestLocalWebRTC(t *testing.T) {
 	if os.Getenv("TEST_WINDOW") == "" {
 		t.Skip("needs network namespace")
 	}
+	t.Run("with-playout-delay", func(t *testing.T) { localStream(t, true) })
+	t.Run("standard", func(t *testing.T) { localStream(t, false) })
+}
+
+func localStream(t *testing.T, playout bool) {
 	ch := make(chan map[string]any, 32)
 	p, err := openPeer(0, "", func(e map[string]any) { ch <- e })
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer p.close()
-	viewer, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+	me := &webrtc.MediaEngine{}
+	if err = me.RegisterDefaultCodecs(); err != nil {
+		t.Fatal(err)
+	}
+	if playout {
+		err = me.RegisterHeaderExtension(webrtc.RTPHeaderExtensionCapability{URI: playoutDelayURI}, webrtc.RTPCodecTypeVideo)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	viewer, err := webrtc.NewAPI(webrtc.WithMediaEngine(me)).NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +263,11 @@ func TestLocalWebRTC(t *testing.T) {
 			if err != nil {
 				return
 			}
-			got <- track.Codec().MimeType == webrtc.MimeTypeH264 && bytes.Equal(packet.Payload, []byte{0x65, 1, 2, 3})
+			delay := false
+			for _, id := range packet.GetExtensionIDs() {
+				delay = delay || bytes.Equal(packet.GetExtension(id), []byte{0, 0, 0})
+			}
+			got <- delay == playout && track.Codec().MimeType == webrtc.MimeTypeH264 && bytes.Equal(packet.Payload, []byte{0x65, 1, 2, 3})
 		}
 	})
 	for _, restart := range []bool{false, true} {
@@ -254,6 +294,9 @@ func TestLocalWebRTC(t *testing.T) {
 					}
 					if err = p.answer(a.SDP); err != nil {
 						t.Fatal(err)
+					}
+					if (p.playoutID != 0) != playout {
+						t.Fatalf("unexpected negotiated playout extension id %d", p.playoutID)
 					}
 				case "candidate":
 					if err = viewer.AddICECandidate(e["candidate"].(webrtc.ICECandidateInit)); err != nil {
