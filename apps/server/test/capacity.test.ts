@@ -104,6 +104,19 @@ test("five concurrent Magic Links admit three, preserve assignments and support 
     method: "POST", url: "/api/workspace/ws-ticket", headers: headers(response),
   });
   assert.equal((await ticketFor(adminLogin)).statusCode, 503);
+  // Promote the other waiting user. Admin access must not take a fourth seat.
+  const waiting = results.findIndex((r, i) => r.statusCode === 503 && i !== busy);
+  const promotion = await app.inject({
+    method: "PATCH", url: `/api/admin/users/${people[waiting]!.id}`,
+    headers: headers(adminLogin), payload: { role: "admin" },
+  });
+  assert.equal(promotion.statusCode, 200);
+  assert.equal((await redeem(links[waiting]!.json().url)).statusCode, 400);
+  const promotedLogin = await redeem((await bot(ids[waiting]!, "admin-login-link")).json().url);
+  assert.equal(promotedLogin.json().user.id, people[waiting]!.id);
+  assert.equal(promotedLogin.json().openAdminStatus, true);
+  assert.equal((await ticketFor(promotedLogin)).statusCode, 503);
+  assert.equal(ctx.manager.capacity.snapshot().reserved, 3);
   const active = results.filter((result) => result.statusCode === 200);
   const serverSockets = new Map<string, WebSocket>();
   app.websocketServer.on("connection", (peer, request) => serverSockets.set(request.headers.cookie!, peer));

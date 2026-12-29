@@ -21,6 +21,19 @@ export interface TelegramBotStatus {
   lastLoginAt: string | null;
 }
 
+// The server-configured identity is separate from individual invitations.
+// Neither its Telegram ID nor its admin account may be used as a second binding.
+export function isServerTelegramAdmin(config: AppConfig, user: Pick<UserRecord, "role" | "username">): boolean {
+  return Boolean(config.telegramAdminId) && user.role === "admin" &&
+    user.username.toLowerCase() === (config.telegramAdminUsername ?? "admin").toLowerCase();
+}
+
+export function canUseLinkedTelegram(config: AppConfig, user: UserRecord): boolean {
+  return user.disabled === 0 && user.telegram_login_enabled === 1 &&
+    user.telegram_user_id !== null && user.telegram_user_id !== config.telegramAdminId &&
+    !isServerTelegramAdmin(config, user);
+}
+
 function linkedUserOrThrow(store: Store, telegramUserId: string): UserRecord {
   const user = store.findUserByTelegramId(telegramUserId);
   if (!user) {
@@ -29,22 +42,21 @@ function linkedUserOrThrow(store: Store, telegramUserId: string): UserRecord {
   return user;
 }
 
-function assertEmployeeAccess(user: UserRecord): void {
+function assertEmployeeAccess(config: AppConfig, user: UserRecord): void {
   if (user.role === "admin") {
-    throw new HttpError(403, "telegram_admin_disabled", "Вход через Telegram для администраторов недоступен");
+    throw new HttpError(403, "telegram_admin_disabled", "Для входа администратора откройте меню бота заново");
   }
   if (user.disabled === 1) {
     throw new HttpError(403, "telegram_access_revoked", "Доступ сотрудника отключён");
   }
-  if (user.telegram_login_enabled !== 1) {
+  if (!canUseLinkedTelegram(config, user)) {
     throw new HttpError(403, "telegram_login_disabled", "Вход через Telegram запрещён администратором");
   }
 }
 
 /**
  * Trusted application-side operations for the Telegram bot. The bot supplies
- * a Telegram user id; authorization is always resolved against the linked
- * employee record, never the Telegram username.
+ * a numeric Telegram user ID. Telegram usernames are display metadata only.
  */
 export class TelegramService {
   private readonly linkLimiter = new SlidingWindowRateLimiter(60_000, 6);
@@ -79,7 +91,7 @@ export class TelegramService {
     const activeSessions = this.store
       .listActiveAuthSessions()
       .filter((session) => session.user_id === user.id).length;
-    const authorized = user.role === "employee" && user.disabled === 0 && user.telegram_login_enabled === 1;
+    const authorized = canUseLinkedTelegram(this.config, user);
     return {
       linked: true,
       authorized,
@@ -106,7 +118,7 @@ export class TelegramService {
       throw new HttpError(503, "insecure_origin", "Публичный адрес сервиса должен использовать HTTPS");
     }
     const user = linkedUserOrThrow(this.store, input.telegramUserId);
-    assertEmployeeAccess(user);
+    assertEmployeeAccess(this.config, user);
     if (input.telegramUsername !== user.telegram_username) {
       this.store.setTelegramUsername(user.id, input.telegramUsername);
     }
@@ -147,20 +159,19 @@ export class TelegramService {
     if (this.config.nodeEnv === "production" && !this.config.publicOrigin.startsWith("https://")) {
       throw new HttpError(503, "insecure_origin", "Публичный адрес сервиса должен использовать HTTPS");
     }
-    if (this.config.telegramAdminId !== input.telegramUserId) {
+    const configured = this.config.telegramAdminId === input.telegramUserId;
+    const user = configured
+      ? this.store.findUserByUsername(this.config.telegramAdminUsername ?? "admin")
+      : this.store.findUserByTelegramId(input.telegramUserId);
+    if (!user || user.role !== "admin" || user.disabled === 1 ||
+        (!configured && !canUseLinkedTelegram(this.config, user))) {
+      if (configured) {
+        throw new HttpError(503, "admin_login_unavailable", "Администратор для входа через Telegram не настроен");
+      }
       throw new HttpError(
         403,
         "telegram_admin_disabled",
         "Вход через Telegram для этого администратора недоступен",
-      );
-    }
-    const adminUsername = this.config.telegramAdminUsername ?? "admin";
-    const user = this.store.findUserByUsername(adminUsername);
-    if (!user || user.role !== "admin" || user.disabled === 1) {
-      throw new HttpError(
-        503,
-        "admin_login_unavailable",
-        "Администратор для входа через Telegram не настроен",
       );
     }
     const rate = this.linkLimiter.consume(user.id);
@@ -188,7 +199,7 @@ export class TelegramService {
 
   terminateSessions(telegramUserId: string): void {
     const user = linkedUserOrThrow(this.store, telegramUserId);
-    assertEmployeeAccess(user);
+    assertEmployeeAccess(this.config, user);
     this.store.revokeAllUserSessions(user.id);
     this.store.revokeMagicLinksForUser(user.id);
     this.manager.terminateUserConnections(user.id, WS_CLOSE_SESSION_REVOKED, "session_revoked_by_telegram");
@@ -205,6 +216,9 @@ export class TelegramService {
     telegramUserId: string;
     telegramUsername: string | null;
   }): { displayName: string } {
+    if (input.telegramUserId === this.config.telegramAdminId) {
+      throw new HttpError(409, "telegram_taken", "Этот Telegram-аккаунт закреплён за администратором сервера");
+    }
     if (input.code.length < 16 || input.code.length > 256) {
       throw new HttpError(400, "invalid_invite", "Приглашение недействительно или истекло");
     }

@@ -17,6 +17,7 @@ import {
 } from "../passwords.js";
 import { toPublicUser, type Role, type UserRecord } from "../store.js";
 import type { SlotConfig } from "../config.js";
+import { isServerTelegramAdmin } from "../telegram.js";
 
 const usernamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{2,49}$/;
 
@@ -137,6 +138,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
               username: user.telegram_username,
               linkedAt: user.telegram_linked_at,
               loginEnabled: user.telegram_login_enabled === 1,
+              serverConfigured: isServerTelegramAdmin(config, user),
               pendingInviteExpiresAt: pendingInvites.get(user.id) ?? null,
             },
           };
@@ -226,12 +228,13 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       const disabling = nextDisabled && target.disabled === 0;
       const roleChanged = nextRole !== target.role;
       const currentTelegramLogin = target.telegram_login_enabled === 1;
-      if (parsed.data.telegramLoginEnabled === true && (target.role === "admin" || nextRole === "admin")) {
-        throw new HttpError(
-          409,
-          "admin_password_login_only",
-          "Для администраторов вход через Telegram недоступен",
-        );
+      const reserved = isServerTelegramAdmin(config, { username: target.username, role: nextRole }) ||
+        (target.telegram_user_id !== null && target.telegram_user_id === config.telegramAdminId);
+      if (parsed.data.telegramLoginEnabled !== undefined && reserved) {
+        throw new HttpError(409, "telegram_server_configured", "Этот вход настраивается на сервере");
+      }
+      if (parsed.data.telegramLoginEnabled === true && target.id === actor.user.id) {
+        throw new HttpError(409, "self_action", "Вход через Telegram должен разрешить другой администратор");
       }
       if (parsed.data.telegramLoginEnabled === true && target.telegram_user_id === null) {
         throw new HttpError(409, "telegram_not_linked", "Сначала привяжите Telegram-аккаунт");
@@ -240,7 +243,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         throw new HttpError(409, "user_disabled", "Сначала включите пользователя");
       }
       const nextTelegramLogin =
-        nextRole === "admin" || nextDisabled
+        reserved || nextDisabled || target.telegram_user_id === null
           ? false
           : (parsed.data.telegramLoginEnabled ?? currentTelegramLogin);
       const telegramLoginDisabling = currentTelegramLogin && !nextTelegramLogin;
@@ -264,30 +267,21 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
         throw new HttpError(409, "last_admin", "Нельзя понизить последнего активного администратора");
       }
 
-      if (parsed.data.displayName !== undefined) {
-        store.setUserDisplayName(target.id, validateDisplayName(parsed.data.displayName));
-      }
-      if (roleChanged) {
-        store.setUserRole(target.id, nextRole);
-      }
-      if (nextDisabled !== (target.disabled === 1)) {
-        store.setUserDisabled(target.id, nextDisabled);
-      }
-      if (nextTelegramLogin !== currentTelegramLogin) {
-        store.setTelegramLoginEnabled(target.id, nextTelegramLogin);
-      }
-
       const needsSessionRevocation = disabling || roleChanged || telegramLoginDisabling;
+      store.updateUserAccess(target.id, {
+        displayName: parsed.data.displayName === undefined
+          ? target.display_name : validateDisplayName(parsed.data.displayName),
+        role: nextRole,
+        disabled: nextDisabled,
+        telegramLoginEnabled: nextTelegramLogin,
+        revokeSessions: needsSessionRevocation,
+      });
       if (needsSessionRevocation) {
-        store.revokeAllUserSessions(target.id);
         manager.terminateUserConnections(
           target.id,
           WS_CLOSE_SESSION_REVOKED,
           "session_revoked",
         );
-      }
-      if (disabling || roleChanged || telegramLoginDisabling) {
-        revokeTelegramTokens(target.id);
       }
       if (disabling) {
         const workspace = store.getWorkspaceByUserId(target.id);
@@ -526,7 +520,7 @@ export function registerAdminRoutes(app: FastifyInstance, ctx: AppContext): void
       const target = store.findUserById(params.data.id);
       if (!target) throw new HttpError(404, "user_not_found", "Пользователь не найден");
       if (target.role === "admin") {
-        throw new HttpError(409, "admin_password_login_only", "Для администраторов вход через Telegram недоступен");
+        throw new HttpError(409, "telegram_invite_employee_only", "Приглашение можно выдать только сотруднику до повышения");
       }
       if (target.disabled === 1) {
         throw new HttpError(409, "user_disabled", "Сначала включите пользователя");

@@ -462,7 +462,7 @@ describe("Magic Link HTTP flow", () => {
     assert.equal(denied.statusCode, 403);
   });
 
-  test("only the configured administrator Telegram ID can obtain an admin Magic Link", async () => {
+  test("the configured administrator can sign in and an employee cannot request an admin link", async () => {
     const denied = await built.app.inject({
       method: "POST",
       url: "/internal/bot/admin-login-link",
@@ -486,7 +486,116 @@ describe("Magic Link HTTP flow", () => {
       payload: { token: tokenFromMagicUrl(url) },
     });
     assert.equal(consume.statusCode, 200);
-    const body = await json<{ user: { role: string } }>(consume);
+    const body = await json<{ user: { role: string; id: string } }>(consume);
     assert.equal(body.user.role, "admin");
+    assert.equal(body.user.id, adminId);
+  });
+
+  const adminHeaders = () => ({ cookie: adminCookie, "x-csrf-token": adminCsrf });
+  const update = (id: string, payload: Record<string, unknown>) => built.app.inject({
+    method: "PATCH", url: `/api/admin/users/${id}`, headers: adminHeaders(), payload,
+  });
+  const bot = (action: string, telegramId: string, code?: string) => built.app.inject({
+    method: "POST", url: `/internal/bot/${action}`, headers: { "x-bot-secret": BOT_SECRET },
+    // Same username for every ID. It must not be used to select the account.
+    payload: { telegramId, username: "root_tg", code },
+  });
+  const issue = async (telegramId: string, action = "admin-login-link") => {
+    const link = await bot(action, telegramId);
+    assert.equal(link.statusCode, 200);
+    return tokenFromMagicUrl(link.json().url);
+  };
+  const use = (token: string) => built.app.inject({
+    method: "POST", url: "/api/auth/magic-link/consume", headers: { origin: ORIGIN }, payload: { token },
+  });
+  const me = async (cookie: string) => (await built.app.inject({
+    method: "GET", url: "/api/auth/me", headers: { cookie },
+  })).json().user;
+  const invite = async (telegramId: string) => {
+    const user = built.ctx.store.createUser({
+      username: "user" + telegramId, displayName: "Promoted",
+      passwordHash: await hashPassword("TemporaryPassword1!"), role: "employee", mustChangePassword: true,
+    });
+    const response = await built.app.inject({
+      method: "POST", url: `/api/admin/users/${user.id}/telegram/invite`, headers: adminHeaders(),
+    });
+    assert.equal(response.statusCode, 201);
+    const code = response.json().code;
+    assert.equal((await bot("claim-invite", "777000999", code)).statusCode, 409);
+    assert.equal((await bot("claim-invite", telegramId, code)).statusCode, 200);
+    return user;
+  };
+
+  test("promotion keeps the approved Telegram ID but invalidates employee links and sessions", async () => {
+    const tg = "777000222";
+    const user = await invite(tg);
+    assert.equal((await update(user.id, { telegramLoginEnabled: true })).statusCode, 200);
+    assert.equal((await bot("admin-login-link", tg)).statusCode, 403);
+    const session = await use(await issue(tg, "login-link"));
+    const cookie = cookieFromSetCookie(session.headers["set-cookie"]);
+    assert.equal((await me(cookie)).role, "employee");
+    const old = await issue(tg, "login-link");
+    assert.equal((await update(user.id, { role: "admin" })).statusCode, 200);
+    assert.equal(await me(cookie), null);
+    assert.equal((await use(old)).statusCode, 400);
+    const status = (await bot("status", tg)).json();
+    assert.ok(status.admin && status.authorized && status.linked && status.loginEnabled);
+    assert.equal((await bot("login-link", tg)).statusCode, 403);
+    assert.equal((await bot("admin-login-link", "777000223")).statusCode, 403);
+
+    const fresh = await issue(tg);
+    const login = await use(fresh);
+    assert.equal(login.statusCode, 200);
+    const promotedCookie = cookieFromSetCookie(login.headers["set-cookie"]);
+    const current = await me(promotedCookie);
+    assert.equal(current.id, user.id);
+    assert.equal(current.role, "admin");
+    assert.equal(current.mustChangePassword, false);
+    assert.equal(login.json().user.mustChangePassword, false);
+    assert.equal((await use(fresh)).statusCode, 400);
+    const panel = await built.app.inject({
+      method: "GET", url: "/api/admin/users", headers: { cookie: promotedCookie },
+    });
+    assert.equal(panel.statusCode, 200);
+    const users = panel.json().users;
+    assert.equal(users.find((u: {id: string}) => u.id === adminId).telegram.serverConfigured, true);
+    assert.equal(users.find((u: {id: string}) => u.id === user.id).telegram.loginEnabled, true);
+    const passwordLogin = await built.app.inject({
+      method: "POST", url: "/api/auth/login", headers: { origin: ORIGIN },
+      payload: { username: user.username, password: "TemporaryPassword1!" },
+    });
+    assert.equal(passwordLogin.json().user.mustChangePassword, true);
+
+    const beforeDemotion = await issue(tg);
+    assert.equal((await update(user.id, { role: "employee" })).statusCode, 200);
+    assert.equal((await use(beforeDemotion)).statusCode, 400);
+    assert.equal(await me(promotedCookie), null);
+    assert.equal((await bot("admin-login-link", tg)).statusCode, 403);
+    assert.equal((await use(await issue(tg, "login-link"))).json().user.role, "employee");
+  });
+
+  test("promotion keeps a denied binding denied; another admin can grant and revoke it", async () => {
+    const tg = "777000333";
+    const user = await invite(tg);
+    assert.equal((await update(user.id, { role: "admin" })).statusCode, 200);
+    assert.equal((await bot("status", tg)).json().authorized, false);
+    assert.equal((await bot("admin-login-link", tg)).statusCode, 403);
+    assert.equal((await update(user.id, { telegramLoginEnabled: true })).statusCode, 200);
+    const login = await use(await issue(tg));
+    const cookie = cookieFromSetCookie(login.headers["set-cookie"]);
+    const pending = await issue(tg);
+    assert.equal((await update(user.id, { telegramLoginEnabled: false })).statusCode, 200);
+    assert.equal(await me(cookie), null);
+    assert.equal((await bot("admin-login-link", tg)).statusCode, 403);
+    assert.equal((await update(user.id, { telegramLoginEnabled: true })).statusCode, 200);
+    assert.equal((await use(pending)).statusCode, 400);
+    const next = await issue(tg);
+    const unlink = await built.app.inject({
+      method: "DELETE", url: `/api/admin/users/${user.id}/telegram`, headers: adminHeaders(),
+    });
+    assert.equal(unlink.statusCode, 204);
+    assert.equal((await use(next)).statusCode, 400);
+    assert.equal((await bot("admin-login-link", tg)).statusCode, 403);
+    assert.equal((await update(user.id, { telegramLoginEnabled: true })).statusCode, 409);
   });
 });

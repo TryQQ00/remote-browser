@@ -328,10 +328,10 @@ export function toPublicUserForSession(
   session: Pick<AuthSessionRecord, "auth_method">,
 ): PublicUser {
   const result = toPublicUser(user);
-  if (session.auth_method === "telegram" && user.role !== "admin") {
-    // The forced password-change step protects the password fallback. A
-    // Telegram-authorized employee must be able to enter the workspace
-    // directly; a later password login still enforces the flag.
+  if (session.auth_method === "telegram" && (user.role === "employee" ||
+      (user.telegram_user_id !== null && user.telegram_login_enabled === 1))) {
+    // The flag still applies on password login, including after promotion.
+    // Preserve the initial password setup for a server-configured admin.
     result.mustChangePassword = false;
   }
   return result;
@@ -468,14 +468,30 @@ export class Store {
       .run(disabled ? 1 : 0, nowIso(), userId);
   }
 
-  setUserRole(userId: string, role: Role): void {
-    this.db.prepare("UPDATE users SET role = ?, updated_at = ? WHERE id = ?").run(role, nowIso(), userId);
-  }
-
-  setUserDisplayName(userId: string, displayName: string): void {
-    this.db
-      .prepare("UPDATE users SET display_name = ?, updated_at = ? WHERE id = ?")
-      .run(displayName, nowIso(), userId);
+  updateUserAccess(userId: string, next: {
+    displayName: string;
+    role: Role;
+    disabled: boolean;
+    telegramLoginEnabled: boolean;
+    revokeSessions: boolean;
+  }): void {
+    // A cookie or link issued before promotion must never acquire admin rights,
+    // even if the process stops between updating the role and revoking access.
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      if (next.revokeSessions) {
+        this.revokeAllUserSessions(userId);
+        this.revokeMagicLinksForUser(userId);
+        this.revokeTelegramInvitesForUser(userId);
+      }
+      this.db.prepare(`UPDATE users SET display_name = ?, role = ?, disabled = ?,
+        telegram_login_enabled = ?, updated_at = ? WHERE id = ?`)
+        .run(next.displayName, next.role, Number(next.disabled), Number(next.telegramLoginEnabled), nowIso(), userId);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   setUserPreferences(userId: string, preferences: UserPreferences): void {

@@ -18,6 +18,7 @@ import {
 } from "../passwords.js";
 import { SlidingWindowRateLimiter } from "../passwords.js";
 import { hashSessionToken } from "../security.js";
+import { canUseLinkedTelegram, isServerTelegramAdmin } from "../telegram.js";
 import { WS_CLOSE_SESSION_REVOKED } from "@rb/protocol";
 
 const loginBodySchema = z.object({
@@ -158,10 +159,8 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     const { user, workspace, session } = store.redeemMagicLink(
       hashSessionToken(parsed.data.token),
       (user) => {
-        const allowed = user?.role === "admin"
-          ? Boolean(config.telegramAdminId) && user.username === (config.telegramAdminUsername ?? "admin")
-          : user?.telegram_login_enabled === 1 && user.telegram_user_id !== null;
-        if (!user || user.disabled === 1 || !allowed) {
+        if (!user || user.disabled === 1 ||
+            !(isServerTelegramAdmin(config, user) || canUseLinkedTelegram(config, user))) {
           throw new HttpError(400, "invalid_magic_link", "Ссылка недействительна или истекла");
         }
         if (user.role === "employee") manager.capacity.assertAvailable(user.id);

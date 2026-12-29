@@ -331,11 +331,15 @@ export function AdminUsersPage() {
 
   const toggleRole = async (user: AdminUser): Promise<void> => {
     const role: Role = user.role === "admin" ? "employee" : "admin";
+    const telegramNotice = user.telegram.loginEnabled && user.telegram.userId
+      ? ` Вход через Telegram сохранится для ID ${user.telegram.userId}.`
+      : "";
     if (
       !window.confirm(
-        role === "admin"
+        (role === "admin"
           ? `Назначить ${user.displayName} администратором?`
-          : `Снять права администратора у ${user.displayName}?`,
+          : `Снять права администратора у ${user.displayName}?`) +
+          telegramNotice + " Текущие сеансы завершатся, старые ссылки перестанут действовать.",
       )
     ) {
       return;
@@ -481,6 +485,9 @@ export function AdminUsersPage() {
 
   const toggleTelegramLogin = async (user: AdminUser): Promise<void> => {
     const enabled = !user.telegram.loginEnabled;
+    if (enabled && user.role === "admin" && !window.confirm(
+      `Разрешить вход с правами администратора для ${user.displayName} через Telegram ID ${user.telegram.userId}?`,
+    )) return;
     if (
       !enabled &&
       !window.confirm(
@@ -605,7 +612,9 @@ export function AdminUsersPage() {
                             : "—"}
                       </td>
                       <td>
-                        {user.telegram.userId ? (
+                        {user.telegram.serverConfigured ? (
+                          <span className="user-login">Настроен на сервере</span>
+                        ) : user.telegram.userId ? (
                           <>
                             <span className="user-name">
                               {user.telegram.username
@@ -614,11 +623,7 @@ export function AdminUsersPage() {
                             </span>
                             <span className="user-login">
                               ID {user.telegram.userId}
-                              {user.role === "admin"
-                                ? " · вход недоступен"
-                                : user.telegram.loginEnabled
-                                  ? " · вход разрешён"
-                                  : " · вход запрещён"}
+                              {user.telegram.loginEnabled ? " · вход разрешён" : " · вход запрещён"}
                             </span>
                           </>
                         ) : (
@@ -818,8 +823,8 @@ export function AdminUsersPage() {
               <div>
                 <dt>Вход через Telegram</dt>
                 <dd>
-                  {selectedUser.role === "admin"
-                    ? "Недоступен для администраторов"
+                  {selectedUser.telegram.serverConfigured
+                    ? "Настроен на сервере"
                     : selectedUser.telegram.userId === null
                       ? "Недоступен без привязки"
                       : selectedUser.telegram.loginEnabled
@@ -884,7 +889,7 @@ export function AdminUsersPage() {
                 </button>
               ) : null}
               {selectedUser.id !== selfId &&
-              selectedUser.role !== "admin" &&
+              !selectedUser.telegram.serverConfigured &&
               selectedUser.telegram.userId !== null &&
               !selectedUser.disabled ? (
                 <button
@@ -916,7 +921,7 @@ export function AdminUsersPage() {
                   <small>Завершить все сеансы и удалить привязку Telegram</small>
                 </button>
               ) : null}
-              {selectedUser.id !== selfId && selectedUser.role !== "admin" ? (
+              {selectedUser.id !== selfId ? (
                 <button
                   type="button"
                   className="action-row"

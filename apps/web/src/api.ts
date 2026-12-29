@@ -133,6 +133,7 @@ export interface AdminUser extends User {
     username: string | null;
     linkedAt: string | null;
     loginEnabled: boolean;
+    serverConfigured: boolean;
     pendingInviteExpiresAt: string | null;
   };
 }

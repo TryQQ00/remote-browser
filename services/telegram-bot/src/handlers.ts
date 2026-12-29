@@ -9,15 +9,18 @@ interface Identity {
 }
 
 type Answer = (text?: string) => Promise<void>;
+type Access =
+  | { kind: "admin" }
+  | { kind: "employee" | "denied"; status: BotStatus };
 
 const OPEN_COOLDOWN_MS = 1_500;
 const BUSY_MESSAGE = "Все рабочие места временно заняты. Попробуйте чуть позже.";
 
 export function unauthorizedMessage(status: BotStatus): string {
+  if (status.disabled) return "Учётная запись отключена. Обратитесь к администратору.";
   if (status.admin) {
-    return "Для администраторов вход через Telegram недоступен. Используйте логин и пароль в веб-интерфейсе.";
+    return "Вход через Telegram для вашей учётной записи недоступен. Используйте логин и пароль в веб-интерфейсе.";
   }
-  if (status.disabled) return "Доступ сотрудника отключён. Обратитесь к администратору.";
   if (!status.linked) {
     return "Доступ к удалённому браузеру не настроен. Обратитесь к администратору — он выдаст приглашение.";
   }
@@ -102,10 +105,18 @@ function checkAccessKeyboard(): InlineKeyboard {
 }
 
 function deniedKeyboard(status: BotStatus): InlineKeyboard {
-  if (status.linked && !status.loginEnabled && !status.admin && !status.disabled) {
+  if (status.linked && !status.loginEnabled && !status.disabled) {
     return checkAccessKeyboard();
   }
   return new InlineKeyboard().text("Помощь", "help");
+}
+
+function homeMenu(access: Access, showStatus = false): [string, InlineKeyboard] {
+  if (access.kind === "admin") return [adminHomeMessage(), adminKeyboard()];
+  if (access.kind === "denied") return [unauthorizedMessage(access.status), deniedKeyboard(access.status)];
+  return showStatus
+    ? [statusMessage(access.status), statusKeyboard()]
+    : [welcomeMessage(access.status), mainKeyboard()];
 }
 
 function humanError(error: unknown): string {
@@ -155,24 +166,15 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
     }
   }
 
-  async function renderHomeInMessage(
-    ctx: Context,
-    status: BotStatus,
-    identity: Identity,
-  ): Promise<void> {
-    if (isConfiguredAdmin(config, identity)) {
-      await editOrReply(ctx, adminHomeMessage(), adminKeyboard());
-      return;
+  // Telegram keeps buttons from before a promotion, demotion or revocation.
+  // Always route by the sender's current access, never by the button alone.
+  async function resolveAccess(identity: Identity): Promise<Access> {
+    if (isConfiguredAdmin(config, identity)) return { kind: "admin" };
+    const status = await api.status(identity.id, identity.username);
+    if (!status.linked || !status.authorized || status.disabled || !status.loginEnabled) {
+      return { kind: "denied", status };
     }
-    if (status.authorized) {
-      await editOrReply(ctx, welcomeMessage(status), mainKeyboard());
-    } else {
-      await editOrReply(ctx, unauthorizedMessage(status), deniedKeyboard(status));
-    }
-  }
-
-  async function fetchStatus(identity: Identity): Promise<BotStatus> {
-    return api.status(identity.id, identity.username);
+    return status.admin ? { kind: "admin" } : { kind: "employee", status };
   }
 
   async function handleOpen(
@@ -181,11 +183,6 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
     answer: Answer,
     adminRequested = false,
   ): Promise<void> {
-    const isAdmin = isConfiguredAdmin(config, identity);
-    if (adminRequested && !isAdmin) {
-      await answer("Недоступно");
-      return;
-    }
     const now = Date.now();
     const last = openCooldown.get(identity.id) ?? 0;
     if (now - last < OPEN_COOLDOWN_MS) {
@@ -194,6 +191,13 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
     }
     openCooldown.set(identity.id, now);
     try {
+      const access = await resolveAccess(identity);
+      const isAdmin = access.kind === "admin";
+      if (access.kind === "denied" || (adminRequested && !isAdmin)) {
+        await answer("Недоступно");
+        await editOrReply(ctx, ...homeMenu(access));
+        return;
+      }
       const link = isAdmin
         ? await api.adminLoginLink(identity.id, identity.username)
         : await api.loginLink(identity.id, identity.username);
@@ -226,8 +230,7 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
       if (isAccessError(error)) {
         await answer(humanError(error));
         try {
-          const status = await fetchStatus(identity);
-          await renderHomeInMessage(ctx, status, identity);
+          await editOrReply(ctx, ...homeMenu(await resolveAccess(identity)));
         } catch (statusError) {
           logFailure(logger, "telegram_status_failed", statusError);
         }
@@ -237,30 +240,9 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
     }
   }
 
-  async function handleStatus(ctx: Context, identity: Identity, answer: Answer): Promise<void> {
+  async function handleHome(ctx: Context, identity: Identity, answer: Answer, showStatus = false): Promise<void> {
     try {
-      if (isConfiguredAdmin(config, identity)) {
-        await editOrReply(ctx, adminHomeMessage(), adminKeyboard());
-        await answer();
-        return;
-      }
-      const status = await fetchStatus(identity);
-      if (status.authorized) {
-        await editOrReply(ctx, statusMessage(status), statusKeyboard());
-      } else {
-        await editOrReply(ctx, unauthorizedMessage(status), deniedKeyboard(status));
-      }
-      await answer();
-    } catch (error) {
-      logFailure(logger, "telegram_status_failed", error);
-      await answer(humanError(error));
-    }
-  }
-
-  async function handleHome(ctx: Context, identity: Identity, answer: Answer): Promise<void> {
-    try {
-      const status = await fetchStatus(identity);
-      await renderHomeInMessage(ctx, status, identity);
+      await editOrReply(ctx, ...homeMenu(await resolveAccess(identity), showStatus));
       await answer();
     } catch (error) {
       logFailure(logger, "telegram_home_failed", error);
@@ -268,11 +250,21 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
     }
   }
 
-  async function handleEndConfirmation(ctx: Context, identity: Identity, answer: Answer): Promise<void> {
+  async function handleEnd(ctx: Context, identity: Identity, answer: Answer, confirmed: boolean): Promise<void> {
     try {
-      const status = await fetchStatus(identity);
-      if (!status.authorized) {
-        await editOrReply(ctx, unauthorizedMessage(status), deniedKeyboard(status));
+      const access = await resolveAccess(identity);
+      if (access.kind !== "employee") {
+        await editOrReply(ctx, ...homeMenu(access));
+        await answer();
+        return;
+      }
+      if (confirmed) {
+        await api.terminateSessions(identity.id);
+        await editOrReply(
+          ctx,
+          "Сеансы завершены. Рабочее место и сохранённые входы остались.",
+          new InlineKeyboard().text("В меню", "menu"),
+        );
         await answer();
         return;
       }
@@ -287,27 +279,11 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
       );
       await answer();
     } catch (error) {
-      logFailure(logger, "telegram_end_check_failed", error);
-      await answer(humanError(error));
-    }
-  }
-
-  async function handleEnd(ctx: Context, identity: Identity, answer: Answer): Promise<void> {
-    try {
-      await api.terminateSessions(identity.id);
-      await editOrReply(
-        ctx,
-        "Сеансы завершены. Рабочее место и сохранённые входы остались.",
-        new InlineKeyboard().text("В меню", "menu"),
-      );
-      await answer();
-    } catch (error) {
       logFailure(logger, "telegram_terminate_failed", error);
       await answer(humanError(error));
       if (isAccessError(error)) {
         try {
-          const status = await fetchStatus(identity);
-          await renderHomeInMessage(ctx, status, identity);
+          await editOrReply(ctx, ...homeMenu(await resolveAccess(identity)));
         } catch (statusError) {
           logFailure(logger, "telegram_status_failed", statusError);
         }
@@ -334,18 +310,14 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
         await handleOpen(ctx, identity, answer, true);
         return;
       case "status":
-        await handleStatus(ctx, identity, answer);
+        await handleHome(ctx, identity, answer, true);
         return;
       case "end":
-        await handleEndConfirmation(ctx, identity, answer);
-        return;
       case "end_yes":
-        await handleEnd(ctx, identity, answer);
+        await handleEnd(ctx, identity, answer, data === "end_yes");
         return;
       case "end_cancel":
       case "menu":
-        await handleHome(ctx, identity, answer);
-        return;
       case "refresh":
         await handleHome(ctx, identity, answer);
         return;
@@ -359,16 +331,8 @@ export function registerHandlers(bot: Bot, config: BotConfig, api: AppApi, logge
 
   async function sendHomeReply(ctx: Context, identity: Identity): Promise<void> {
     try {
-      if (isConfiguredAdmin(config, identity)) {
-        await ctx.reply(adminHomeMessage(), { reply_markup: adminKeyboard() });
-        return;
-      }
-      const status = await fetchStatus(identity);
-      if (status.authorized) {
-        await ctx.reply(welcomeMessage(status), { reply_markup: mainKeyboard() });
-      } else {
-        await ctx.reply(unauthorizedMessage(status), { reply_markup: deniedKeyboard(status) });
-      }
+      const [text, keyboard] = homeMenu(await resolveAccess(identity));
+      await ctx.reply(text, { reply_markup: keyboard });
     } catch (error) {
       logFailure(logger, "telegram_home_failed", error);
       await ctx.reply("Сервис временно недоступен. Попробуйте позже.").catch((replyError) => {
