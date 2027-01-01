@@ -358,7 +358,14 @@ static XImage *read_pixels(Capture *c, FrameTimes *times) {
         // to try another one. Only recover from an isolated SHM failure.
         if (x_error && (!serial || error_serial != serial || x_error == BadDrawable ||
                         x_error == BadMatch || x_error == BadWindow)) return NULL;
-        x_error = 0;
+        if (x_error) {
+            int opcode, event, first_error, failure = x_error;
+            x_error = 0;
+            // The server can already have discarded this attachment.
+            // Detaching it twice would turn the fallback into an X error.
+            if (XQueryExtension(c->d, SHMNAME, &opcode, &event, &first_error) &&
+                failure == first_error + BadShmSeg) s->attached = 0;
+        }
         detach_shared(c);
         if (!source_valid(c) || find_window(c, c->pid, c->ww, c->wh) != c->window ||
             x_error) return NULL;
