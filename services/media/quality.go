@@ -22,6 +22,16 @@ type profile struct {
 type adaptive struct {
 	level, bad, good, quiet int
 	since                   time.Time
+	transition              string
+}
+
+// Attach the decision once, to the first interval on its new profile.
+func (a *adaptive) annotate(event map[string]any) {
+	event["level"] = a.level
+	if a.transition != "" {
+		event["transition"] = a.transition
+		a.transition = ""
+	}
 }
 
 // Reduce frequency first, preserving native glyphs. Persistent congestion
@@ -58,32 +68,54 @@ type network struct {
 	LossPct, RttMs, JitterMs, FPS, BitrateKbps float64
 }
 
+func (a *adaptive) degradeReason(m measurements, n network) string {
+	// Sparse traffic and a long route say little about available bandwidth.
+	// Require a deficit in both frames and bytes on an active source.
+	lag := m.fps >= 10 && n.FPS > 0 && n.FPS < m.fps*0.65 && n.BitrateKbps < m.kbps*0.8
+	switch {
+	case n.LossPct >= 2:
+		return "packet_loss"
+	case lag && (n.JitterMs > 50 || n.RttMs > 300):
+		return "network_delay"
+	case lag:
+		return "delivery"
+	case m.pressure > 1:
+		return "memory"
+	case m.throttle > 60 && m.drops > 2:
+		return "throttle"
+	case m.encodeMs+m.captureMs > 55 && (a.level == 0 || m.drops > 2):
+		return "encoder"
+	case m.drops > 5:
+		return "deadlines"
+	// Host totals include other slots and, on a local bench, the receivers.
+	// Shed FPS first. Further cuts need evidence for this sender.
+	case a.level == 0 && m.steal > 8:
+		return "steal"
+	case a.level == 0 && m.host > 87:
+		return "host_cpu"
+	default:
+		return ""
+	}
+}
+
 func (a *adaptive) update(now time.Time, m measurements, n network) {
 	if os.Getenv("WEBRTC_ADAPTIVE_QUALITY") == "false" {
 		return
 	}
-	// Avoid treating low-motion text and low-bitrate idle frames as loss.
-	lag := m.fps >= 10 && n.FPS > 0 && n.FPS < m.fps*0.65 && n.BitrateKbps < m.kbps*0.8
-	// Sparse updates and a long, stable path can produce high jitter or RTT
-	// even on an uncongested link. Only lower text resolution when actual
-	// delivery/encoding is falling behind or packets are being lost.
-	networkDelay := n.JitterMs > 50 || n.RttMs > 300
-	busy := m.host > 87 || m.steal > 8 || m.pressure > 1 || (m.throttle > 60 && m.drops > 2) ||
-		m.encodeMs+m.captureMs > 55 || m.drops > 5 || n.LossPct >= 2 || lag ||
-		(a.level == 0 && m.fps > 12 && networkDelay)
-	healthy := m.host < 76 && m.steal < 4 && m.pressure < 0.5 && m.drops < 2 &&
-		m.encodeMs+m.captureMs < 35 && n.LossPct < 1 && (a.level > 1 || (n.JitterMs < 30 && n.RttMs < 220))
-	if busy {
+	reason := a.degradeReason(m, n)
+	healthy := reason == "" && m.steal < 4 && m.pressure < 0.5 && m.drops < 2 &&
+		m.encodeMs+m.captureMs < 35 && n.LossPct < 1
+	if reason != "" {
 		a.bad++
 	} else {
 		a.bad = 0
 	}
-	if healthy && !busy {
+	if healthy && m.host < 76 {
 		a.good++
 	} else {
 		a.good = 0
 	}
-	if healthy && !busy && m.fps > 0 && m.fps <= 4 {
+	if healthy && m.fps > 0 && m.fps <= 4 {
 		a.quiet++
 	} else {
 		a.quiet = 0
@@ -94,12 +126,15 @@ func (a *adaptive) update(now time.Time, m measurements, n network) {
 	switch {
 	case a.bad >= 2 && a.level < 3:
 		a.level++
+		a.transition = reason
 	case a.level > 1 && a.quiet >= 2:
 		// After scrolling stops restore native text without waiting for
 		// three full recovery cycles. Keep the reduced frame rate.
 		a.level = 1
+		a.transition = "quiet"
 	case a.good >= 8 && a.level > 0:
 		a.level--
+		a.transition = "recovered"
 	default:
 		return
 	}

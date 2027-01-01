@@ -14,6 +14,7 @@ import (
 )
 
 type command struct {
+	received  time.Time
 	Cmd       string
 	PID       int
 	Quality   string
@@ -34,6 +35,7 @@ func readCommands(input io.Reader) <-chan command {
 			if json.Unmarshal(s.Bytes(), &c) != nil {
 				return
 			}
+			c.received = time.Now()
 			out <- c
 		}
 	}()
@@ -45,7 +47,7 @@ func run(commands <-chan command, emit emitFunc) string {
 	if !ok {
 		return ""
 	}
-	if c.Cmd != "start" || !c.geometry.valid() || c.PID < 1 {
+	if c.Cmd != "start" || !c.geometry.valid() || c.PID < 1 || c.PID > 1<<31-1 {
 		return "invalid_start"
 	}
 	port := envInt("WEBRTC_UDP_PORT", 0, 1024, 65535)
@@ -62,17 +64,101 @@ func run(commands <-chan command, emit emitFunc) string {
 	}
 
 	var e encoder
-	defer e.close()
 	var control adaptive
 	var feedback network
 	var lastFrame, lastPLI, lastNetwork, unavailable time.Time
+	var activity time.Time
+	var stages stageStats
 	start := time.Now()
-	paused, refresh := false, true
+	paused := false
 	var meter = interval{prev: readCounters()}
 	stats := time.NewTicker(2 * time.Second)
 	defer stats.Stop()
 	frame := time.NewTimer(0)
 	defer frame.Stop()
+	// One native job at a time. While it waits, only this loop may change
+	// the desired source or write RTP. The pending work is just the latest
+	// geometry, activity deadline and keyframe bit; no frame queue.
+	done := make(chan frameResult, 1)
+	busy, retired := false, false
+	defer func() {
+		if busy {
+			e.wake(true)
+			f := <-done
+			f.release()
+		}
+		e.close()
+	}()
+	changeSource := func() {
+		activity, lastFrame, unavailable = time.Time{}, time.Time{}, time.Time{}
+		frame.Stop()
+		if busy {
+			retired = true
+			e.wake(true)
+			return
+		}
+		e.close()
+		e.source = 0
+		if !paused {
+			frame.Reset(0)
+		}
+	}
+
+	handle := func(msg command) string {
+		switch msg.Cmd {
+		case "answer":
+			if err = p.answer(msg.SDP); err != nil {
+				return "answer_failed"
+			}
+		case "candidate":
+			if err = p.candidate(msg.Candidate); err != nil {
+				return "candidate_failed"
+			}
+		case "restart":
+			if err = p.offer(true); err != nil {
+				return "restart_failed"
+			}
+		case "pause":
+			if !paused {
+				paused = true
+				changeSource()
+			}
+		case "resize":
+			if !msg.geometry.valid() || (msg.PID != 0 && msg.PID != c.PID) {
+				return "invalid_region"
+			}
+			if !paused && c.geometry == msg.geometry {
+				break
+			}
+			c.geometry = msg.geometry
+			paused = false
+			p.keyFrame.Store(true)
+			changeSource()
+		case "quality":
+			if msg.Quality == c.Quality {
+				break
+			}
+			c.Quality = msg.Quality
+			control = adaptive{}
+			p.keyFrame.Store(true)
+			if busy {
+				e.wake(false)
+			}
+		case "activity":
+			if !paused && activity.IsZero() {
+				activity = msg.received
+				if busy {
+					e.wake(false)
+				}
+			}
+		case "network":
+			feedback = msg.network
+			lastNetwork = time.Now()
+		default:
+			return "invalid_command"
+		}
+		return ""
+	}
 
 	for {
 		select {
@@ -80,50 +166,20 @@ func run(commands <-chan command, emit emitFunc) string {
 			if !ok || msg.Cmd == "stop" {
 				return ""
 			}
-			switch msg.Cmd {
-			case "answer":
-				if err = p.answer(msg.SDP); err != nil {
-					return "answer_failed"
-				}
-			case "candidate":
-				if err = p.candidate(msg.Candidate); err != nil {
-					return "candidate_failed"
-				}
-			case "restart":
-				if err = p.offer(true); err != nil {
-					return "restart_failed"
-				}
-			case "pause":
-				paused = true
-				e.close()
-			case "resize":
-				if !msg.geometry.valid() {
-					return "invalid_region"
-				}
-				c.geometry = msg.geometry
-				paused = false
-				unavailable = time.Time{}
-				p.keyFrame.Store(true)
-				frame.Reset(0)
-			case "quality":
-				c.Quality = msg.Quality
-				control = adaptive{}
-				p.keyFrame.Store(true)
-			case "activity":
-				refresh = true
-			case "network":
-				feedback = msg.network
-				lastNetwork = time.Now()
-			default:
-				return "invalid_command"
+			if reason := handle(msg); reason != "" {
+				return reason
 			}
 		case now := <-stats.C:
 			m := meter.sample()
-			emit(m.event(e.config))
+			statsEvent := m.event(e.config)
+			control.annotate(statsEvent)
+			stages.sample(statsEvent)
+			statsEvent["captureOpens"], statsEvent["captureCloses"] = e.opens, e.closes
+			emit(statsEvent)
 			if now.Sub(lastNetwork) > 8*time.Second {
 				feedback = network{}
 			}
-			if e.native != nil {
+			if e.native != nil && !retired {
 				control.update(now, m, feedback)
 			}
 		case <-frame.C:
@@ -134,7 +190,6 @@ func run(commands <-chan command, emit emitFunc) string {
 			}
 			config := control.profile(c.Quality, c.geometry)
 			now := time.Now()
-			interval := time.Second / time.Duration(config.fps)
 			// Fluxbox may still be committing the dimensions or switching tabs.
 			// Never encode another window or widen the crop while it settles.
 			if err = e.open(c.PID, c.geometry, config); err != nil {
@@ -147,14 +202,50 @@ func run(commands <-chan command, emit emitFunc) string {
 				frame.Reset(80 * time.Millisecond)
 				continue
 			}
-			force := now.Sub(lastPLI) >= 250*time.Millisecond && p.keyFrame.Swap(false)
+			force := (e.first || now.Sub(lastPLI) >= 250*time.Millisecond) && p.keyFrame.Swap(false)
 			if force {
 				lastPLI = now
 			}
-			n, capTime, encTime, err := e.frame(force, refresh || now.Sub(lastFrame) >= 450*time.Millisecond, now.Sub(start), p.write)
-			if err != nil {
+			// A user action can precede its paint. Wait for actual damage,
+			// but shorten the idle safety refresh to one frame period.
+			deadline := lastFrame.Add(450 * time.Millisecond)
+			if !activity.IsZero() {
+				deadline = activity.Add(time.Second / time.Duration(config.fps))
+			}
+			busy = true
+			go func() { done <- e.next(start, deadline, force) }()
+		case f := <-done:
+			// A pause or stop may have arrived while the AU was encoding.
+			// If both channels are ready, apply control before delivery.
+			select {
+			case msg, ok := <-commands:
+				done <- f
+				if !ok || msg.Cmd == "stop" {
+					return ""
+				}
+				if reason := handle(msg); reason != "" {
+					return reason
+				}
+				continue
+			default:
+			}
+			busy = false
+			if retired {
+				f.release()
+				retired = false
+				changeSource()
+				continue
+			}
+			if p.pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
+				f.release()
 				e.close()
-				if err.Error() == "capture_changed" {
+				frame.Reset(40 * time.Millisecond)
+				continue
+			}
+			if f.err != nil {
+				e.close()
+				if f.err == errCaptureChanged {
+					now := time.Now()
 					if unavailable.IsZero() {
 						unavailable = now
 					}
@@ -167,17 +258,28 @@ func run(commands <-chan command, emit emitFunc) string {
 				return "frame_failed"
 			}
 			unavailable = time.Time{}
-			refresh = false
-			if n > 0 {
-				meter.capture += capTime
-				meter.encode += encTime
-				meter.frames++
-				meter.bytes += n
-				lastFrame = now
+			if f.n == 0 {
+				frame.Reset(0)
+				continue
 			}
+			if err = f.send(f.at.Sub(start), p.write); err != nil {
+				return "frame_failed"
+			}
+			var wait time.Duration
+			if !activity.IsZero() && !f.at.Before(activity) {
+				wait = f.at.Sub(activity)
+				activity = time.Time{}
+			}
+			stages.add(f.times, wait)
+			meter.capture += f.capture
+			meter.encode += f.encode
+			meter.frames++
+			meter.bytes += f.n
+			lastFrame = f.at
 			// No frame backlog. Missed deadlines are counted and skipped,
 			// and the next capture reads the latest pixels from XComposite.
-			elapsed := time.Since(now)
+			interval := time.Second / time.Duration(e.config.fps)
+			elapsed := time.Since(lastFrame)
 			meter.drops += int(elapsed / interval)
 			frame.Reset(max(0, interval-elapsed))
 		}

@@ -90,6 +90,7 @@ func (s *interval) sample() measurements {
 func (m measurements) event(p profile) map[string]any {
 	return map[string]any{
 		"event": "stats", "fps": m.fps, "bitrateKbps": m.kbps, "width": p.width, "height": p.height,
+		"targetFps": p.fps, "targetKbps": p.bitrate,
 		"cpuPct": m.cpu, "hostCpuPct": m.host, "stealPct": m.steal, "throttlePct": m.throttle,
 		"memoryPressure": m.pressure, "drops": m.drops, "captureMs": m.captureMs, "encodeMs": m.encodeMs,
 	}
