@@ -1,7 +1,9 @@
-// Seed this isolated stack with media-load first. Optional old /app/web
-// assets go under test-results/legacy-web (static client only).
+// Seed this isolated stack with media-load first. For the legacy case bind
+// the same old static directory to the test app's /app/web (read-only) and
+// the viewer's test-results/legacy-web. Check bytes as served by the app.
 import { chromium, request } from "playwright";
 import { strict as assert } from "node:assert";
+import { readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { DEFAULTS } from "./latency/constants.mjs";
 
@@ -15,9 +17,13 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const context = await browser.newContext({ baseURL: origin, viewport: { width:1280, height:816 } });
 const page = await context.newPage();
 const http = [];
+page.on("pageerror", e => http.push(["exception", e.name]));
+page.on("requestfailed", r => http.push(["failed", r.resourceType()]));
 page.on("response", r => {
   const path = new URL(r.url()).pathname;
-  if (path === "/workspace" || path.startsWith("/assets/") || r.status() >= 400) {
+  if (path === "/api/workspace/ws-ticket" || path === "/api/auth/me") {
+    http.push([path.split("/").pop(), r.status()]);
+  } else if (path === "/workspace" || path.startsWith("/assets/") || r.status() >= 400) {
     http.push([r.request().resourceType(), r.status()]);
   }
 });
@@ -29,14 +35,6 @@ async function login(client, username, password) {
 try {
   await login(admin, DEFAULTS.adminUsername, DEFAULTS.adminPassword);
   const uid = await login(context.request, "rb_load_1", DEFAULTS.employeePassword);
-  if (variant === "legacy") {
-    await page.route(origin + "/workspace", route => route.fulfill({ path:"test-results/legacy-web/index.html" }));
-    await page.route(origin + "/assets/*", route => {
-      const file = new URL(route.request().url()).pathname.split("/").pop();
-      assert(/^[a-zA-Z0-9._-]+\.(?:js|css)$/.test(file));
-      return route.fulfill({ path:"test-results/legacy-web/assets/" + file });
-    });
-  }
   await page.addInitScript(({ edge, broken }) => {
     const s = window.testState = { peers:0, closed:0, ready:0, retries:0, restart:0, jpeg:0, errors:0 };
     window.testTrace = [];
@@ -67,6 +65,9 @@ try {
       constructor(...args) {
         super(...args);
         window.testSocket = this;
+        window.testTrace.push("socket");
+        this.addEventListener("open", () => window.testTrace.push("open"));
+        this.addEventListener("close", event => window.testTrace.push(event.code));
         this.addEventListener("message", e => {
           if (typeof e.data !== "string") { s.jpeg++; return; }
           const m = JSON.parse(e.data);
@@ -109,7 +110,14 @@ try {
   const send = (...messages) => page.evaluate(messages => {
     for (const msg of messages) window.testSocket.send(JSON.stringify(msg));
   }, messages);
+  const script = variant === "legacy" ? page.waitForResponse(r =>
+    /^\/assets\/[a-zA-Z0-9._-]+\.js$/.test(new URL(r.url()).pathname)) : null;
   await page.goto("/workspace", { waitUntil:"domcontentloaded" });
+  if (script) {
+    const response = await script;
+    const expected = await readFile("test-results/legacy-web" + new URL(response.url()).pathname);
+    assert((await response.body()).equals(expected), "wrong legacy bundle");
+  }
   await playing(1);
   const first = await stats("login");
   if (variant === "broken-relay") {
