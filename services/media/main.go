@@ -29,6 +29,44 @@ type deliveryStats struct {
 	maxAge          time.Duration
 }
 
+// Two ordinary refreshes let x264 refine small glyphs after motion or an
+// isolated IDR. New damage wins the wait and moves the deadlines forward.
+type textRefresh struct {
+	lastDamage, next time.Time
+	streak, left     int
+}
+
+func (r *textRefresh) deadline(normal time.Time) time.Time {
+	if r.left > 0 && r.next.Before(normal) {
+		return r.next
+	}
+	return normal
+}
+
+func (r *textRefresh) sent(at time.Time, damaged, idr bool) {
+	const delay = 120 * time.Millisecond
+	if r.left > 0 && !at.Before(r.next) {
+		// A scheduled refresh cannot arm another burst, even if x264
+		// happened to choose this frame for its periodic IDR.
+		r.left--
+		r.streak = 0
+	} else {
+		if !damaged || at.Sub(r.lastDamage) >= delay {
+			r.streak = 0
+		}
+		if damaged {
+			r.lastDamage = at
+			r.streak++
+		}
+		if idr || r.streak >= 3 {
+			r.left = 2
+		}
+	}
+	if r.left > 0 {
+		r.next = at.Add(delay)
+	}
+}
+
 func (s *deliveryStats) sent(f frameResult) {
 	// Only a command completed after the AU became ready can delay it.
 	// Exclude time spent scheduling the sender after the last command.
@@ -93,6 +131,8 @@ func run(commands <-chan command, emit emitFunc) string {
 	var activity time.Time
 	var stages stageStats
 	var delivery deliveryStats
+	refreshText := os.Getenv("WEBRTC_TEXT_REFRESH") == "true"
+	var text textRefresh
 	start := time.Now()
 	paused := false
 	var meter = interval{prev: readCounters()}
@@ -114,6 +154,7 @@ func run(commands <-chan command, emit emitFunc) string {
 		e.close()
 	}()
 	changeSource := func() {
+		text = textRefresh{}
 		activity, lastFrame, unavailable = time.Time{}, time.Time{}, time.Time{}
 		frame.Stop()
 		if busy {
@@ -239,6 +280,12 @@ func run(commands <-chan command, emit emitFunc) string {
 			if !activity.IsZero() {
 				deadline = activity.Add(time.Second / time.Duration(config.fps))
 			}
+			if refreshText {
+				if e.first {
+					text = textRefresh{}
+				}
+				deadline = text.deadline(deadline)
+			}
 			encoding = control
 			busy = true
 			go func() { done <- e.next(start, deadline, force) }()
@@ -290,8 +337,12 @@ func run(commands <-chan command, emit emitFunc) string {
 				frame.Reset(0)
 				continue
 			}
+			idr := refreshText && decodableStart(f.payload())
 			if err = f.send(f.at.Sub(start), p.write); err != nil {
 				return "frame_failed"
+			}
+			if refreshText {
+				text.sent(f.at, f.damaged, idr)
 			}
 			delivered.sent(e.config, encoding)
 			delivery.sent(f)

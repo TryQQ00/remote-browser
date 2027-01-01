@@ -152,6 +152,7 @@ type frameResult struct {
 	data            *C.uchar
 	n               int
 	at              time.Time
+	damaged         bool
 	capture, encode time.Duration
 	times           frameTimes
 	err             error
@@ -164,10 +165,14 @@ func (f *frameResult) release() {
 	}
 }
 
+func (f *frameResult) payload() []byte {
+	return unsafe.Slice((*byte)(unsafe.Pointer(f.data)), f.n)
+}
+
 func (f *frameResult) send(pts time.Duration, write func([]byte, time.Duration) error) error {
 	defer f.release()
 	before := time.Now()
-	err := write(unsafe.Slice((*byte)(unsafe.Pointer(f.data)), f.n), pts)
+	err := write(f.payload(), pts)
 	f.times.send = time.Since(before)
 	return err
 }
@@ -221,6 +226,8 @@ func (e *encoder) next(start, deadline time.Time, force bool) frameResult {
 	}
 	now := time.Now()
 	f := e.grab(force, !now.Before(deadline), now.Sub(start))
+	// Without force or refresh, rb_frame only produces an AU on XDamage.
+	f.damaged = !force && now.Before(deadline) && f.n > 0
 	f.at = now
 	f.completed = time.Now()
 	return f
