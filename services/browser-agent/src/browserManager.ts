@@ -502,7 +502,10 @@ export class BrowserManager {
         void this.enqueueMutation(async () => {
           if (this.client !== session || session.generation !== message.generation || !session.video) return;
           const tab = this.activeTabInternal();
-          if (tab) await this.startScreencastInternal(tab);
+          if (tab) {
+            await this.startScreencastInternal(tab);
+            if (session.recovering) await this.sendScreenshotInternal(tab);
+          }
         }).catch(() => this.logger.warn("retry_failed"));
         return;
       }
@@ -597,10 +600,9 @@ export class BrowserManager {
         (!target.tab || target.tab.removed || target.tab !== this.activeTabInternal() ||
           target.document !== target.tab.document)) return;
       try {
-        await this.handleCommand(session, message);
-        if (destination && message.type !== "tab.switch") {
-          Object.assign(destination, this.target(this.activeTabInternal()));
-        }
+        // Only a successful mutation may fill its destination. In particular
+        // a failed newPage must not adopt whichever tab is still active.
+        await this.handleCommand(session, message, destination, target);
       } finally {
         if (destination && destination === session.pendingTarget) session.pendingTarget = null;
       }
@@ -1402,12 +1404,18 @@ export class BrowserManager {
       this.logger.debug("tab_activate_front");
       await this.applyViewportToTabInternal(tab);
       this.logger.debug("tab_activate_viewport");
+      if (tab.removed || tab.page.isClosed()) throw new Error("tab_closed");
     } catch {
-      this.emitTabs();
       this.logger.warn("tab_activation_failed");
+      // Reconfirm the previous page, including its viewport, before showing
+      // any pixels. activeTabId is null, so a failed restore cannot recurse.
+      if (previousTab?.page && !previousTab.removed && !previousTab.page.isClosed() && !this.disposing) {
+        await this.activateTabInternal(previousTab.id);
+      } else {
+        this.emitTabs();
+      }
       return;
     }
-    if (tab.removed || tab.page.isClosed()) return;
     this.activeTabId = tab.id;
     tab.active = true;
     this.emitTabs();
@@ -1423,7 +1431,7 @@ export class BrowserManager {
     }
   }
 
-  private async removeTabInternal(tab: TabState, pageAlreadyClosed: boolean): Promise<void> {
+  private async removeTabInternal(tab: TabState, pageAlreadyClosed: boolean, destination?: InputTarget | null): Promise<void> {
     if (tab.removed) return;
     if (tab.active && this.client) this.releaseKeys(this.client);
     if (tab.active) this.client?.video?.pause();
@@ -1436,6 +1444,9 @@ export class BrowserManager {
     if (this.previousActiveTabId === tab.id) this.previousActiveTabId = null;
     const wasActive = this.activeTabId === tab.id;
     if (wasActive) this.activeTabId = null;
+    const previous = this.previousActiveTabId ? this.tabs.get(this.previousActiveTabId) : undefined;
+    const fallback = previous && !previous.removed ? previous : Array.from(this.tabs.values()).at(-1);
+    const next = this.target(fallback ?? null);
     if (!pageAlreadyClosed) {
       try {
         await tab.page.close({ runBeforeUnload: false });
@@ -1444,14 +1455,14 @@ export class BrowserManager {
       }
     }
     if (wasActive && this.context && !this.disposing) {
-      const previous = this.previousActiveTabId ? this.tabs.get(this.previousActiveTabId) : undefined;
-      const fallback = previous && !previous.removed ? previous : Array.from(this.tabs.values()).at(-1);
       if (fallback) {
         await this.activateTabInternal(fallback.id);
+        if (destination && fallback === this.activeTabInternal()) Object.assign(destination, next);
       } else {
         try {
           const page = await this.context.newPage();
-          await this.attachPageInternal(page, true);
+          const created = await this.attachPageInternal(page, true);
+          if (destination && created && created === this.activeTabInternal()) Object.assign(destination, this.target(created));
         } catch {
           // Browser is shutting down.
         }
@@ -1538,7 +1549,6 @@ export class BrowserManager {
         everyNthFrame: 1,
       });
       tab.screencastActive = true;
-      if (session.recovering) await this.sendScreenshotInternal(tab);
     } catch {
       tab.screencastActive = false;
       this.logger.warn("screencast_start_failed");
@@ -1655,7 +1665,8 @@ export class BrowserManager {
     this.pendingScreencastFrame = { tabId: tab.id, data, timer };
   }
 
-  private async handleCommand(session: ClientSession, message: ClientMessage): Promise<void> {
+  private async handleCommand(session: ClientSession, message: ClientMessage,
+      destination: InputTarget | null, target: InputTarget): Promise<void> {
     if (this.client !== session || !this.context) return;
     session.video?.handle(message);
     this.logger.debug("browser_command", { command: message.type });
@@ -1665,7 +1676,10 @@ export class BrowserManager {
         this.viewport = normalizeViewport(message.width, message.height);
         await this.enqueueMutation(async () => {
           const tab = this.activeTabInternal();
-          if (session.video && tab && !session.hidden) await this.startScreencastInternal(tab);
+          if (session.video && tab && !session.hidden) {
+            await this.startScreencastInternal(tab);
+            if (session.recovering) await this.sendScreenshotInternal(tab);
+          }
           else await this.applyViewportToActiveInternal();
         });
         this.sendJson(session, {
@@ -1824,14 +1838,23 @@ export class BrowserManager {
           const page = await this.context.newPage();
           return this.attachPageInternal(page, true);
         });
-        if (tab && url && this.client === session) this.navigate(session, tab, url);
+        if (tab && tab === this.activeTabInternal() && this.client === session) {
+          if (destination) Object.assign(destination, this.target(tab));
+          if (url) this.navigate(session, tab, url);
+        }
         this.emitTabs();
         return;
       }
       case "tab.close": {
         const tab = this.tabs.get(message.tabId);
         if (!tab) return;
-        await this.enqueueMutation(() => this.removeTabInternal(tab, false));
+        await this.enqueueMutation(async () => {
+          // A background close cannot change the intended document even if
+          // its close event waits for a new document to commit elsewhere.
+          const closingTarget = target.tab === tab;
+          if (destination && !closingTarget) Object.assign(destination, target);
+          await this.removeTabInternal(tab, false, closingTarget ? destination : null);
+        });
         return;
       }
       case "tab.switch": {
@@ -1956,20 +1979,31 @@ export class BrowserManager {
       return;
     }
     this.suppressClipboardPushUntil = Date.now() + 700;
+    const document = tab.document;
+    const confirmTarget = () => {
+      if (this.client !== session || this.activeTabInternal() !== tab || document !== tab.document) {
+        throw new Error("clipboard_target_changed");
+      }
+    };
     try {
       await tab.page.bringToFront();
       for (const frame of tab.page.frames()) {
+        confirmTarget();
         await frame.evaluate(() => {
           (window as unknown as { __rbLastCopy?: string }).__rbLastCopy = "";
         }).catch(() => undefined);
       }
+      confirmTarget();
       await this.dispatchShortcut(tab, action === "copy" ? "c" : "x", action === "copy" ? 67 : 88);
       await delay(120);
+      confirmTarget();
       let text = await this.readClipboardTextFromFrames(tab);
       if (!text) {
         await delay(180);
+        confirmTarget();
         text = await this.readClipboardTextFromFrames(tab);
       }
+      confirmTarget();
       this.sendJson(session, {
         type: "clipboardResult",
         requestId,
