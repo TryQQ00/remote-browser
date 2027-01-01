@@ -494,6 +494,8 @@ export class BrowserManager {
       if (!session.ready || !session.generation) return;
       if (message.type === "rtc.retry") {
         if (message.generation <= session.generation || session.video || !session.fallback) return;
+        session.framePump?.clearPending();
+        this.clearPendingScreencastFrame();
         session.generation = message.generation;
         session.recovering = true;
         this.createVideo(session);
@@ -1509,6 +1511,10 @@ export class BrowserManager {
     if (!this.client?.ready || this.client.hidden || this.activeTabId !== tab.id || tab.removed) return;
     const session = this.client;
     if (session.video) {
+      // Keep the last JPEG on the client, but never sample the transient
+      // desktop geometry while measureWindow clears device metrics.
+      if (session.recovering && tab.screencastActive) await this.stopScreencastInternal(tab);
+      if (this.client !== session || !session.video) return;
       await session.video.show(tab.cdp, this.externalChrome?.process.pid, this.viewport, session.quality);
       if (this.client !== session || !session.recovering || session.hidden || tab.removed) return;
     }
@@ -1524,6 +1530,7 @@ export class BrowserManager {
         everyNthFrame: 1,
       });
       tab.screencastActive = true;
+      if (session.recovering) await this.sendScreenshotInternal(tab);
     } catch {
       tab.screencastActive = false;
       this.logger.warn("screencast_start_failed");
@@ -1550,6 +1557,7 @@ export class BrowserManager {
   private async sendScreenshotInternal(tab: TabState): Promise<void> {
     const session = this.client;
     if (!session?.ready || (session.video && !session.recovering) || session.hidden || tab.removed) return;
+    const generation = session.generation;
     this.clearPendingScreencastFrame();
     try {
       const preset = STREAM_PRESETS[session.quality];
@@ -1558,7 +1566,9 @@ export class BrowserManager {
         quality: preset.jpegQuality,
         fromSurface: true,
       });
-      if (tab.active && !tab.removed && !session.hidden) this.sendFrame(session, Buffer.from(result.data, "base64"));
+      if (tab.active && !tab.removed && !session.hidden && session.generation === generation) {
+        this.sendFrame(session, Buffer.from(result.data, "base64"));
+      }
     } catch {
       // Navigation or tab shutdown can invalidate a screenshot.
     }
@@ -1613,6 +1623,8 @@ export class BrowserManager {
 
   private queuePendingScreencastFrame(tab: TabState, data: string): void {
     this.clearPendingScreencastFrame();
+    const owner = this.client;
+    const generation = owner?.generation;
     const timer = setTimeout(() => {
       const pending = this.pendingScreencastFrame;
       this.pendingScreencastFrame = null;
@@ -1620,7 +1632,7 @@ export class BrowserManager {
       const session = this.client;
       const currentTab = this.tabs.get(pending.tabId);
       if (
-        !session?.ready ||
+        !session?.ready || session !== owner || session.generation !== generation ||
         session.hidden ||
         !currentTab ||
         currentTab.removed ||

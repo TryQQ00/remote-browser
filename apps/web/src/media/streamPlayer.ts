@@ -25,12 +25,13 @@ export const INITIAL_PLAYBACK: PlaybackState = {
 };
 
 const CONNECT_MS = 6_000;
+const FIRST_FRAME_GRACE_MS = 3_000;
 const STALL_MS = 4_000;
 const DISCONNECT_GRACE_MS = 2_500;
 const STABLE_MS = 60_000;
 const RETRY_LIMIT = 4;
 const REQUEST_MS = 8_000;
-const PERMANENT = new Set(["unsupported", "video_rejected", "h264_unsupported", "playback_blocked"]);
+const PERMANENT = new Set(["unsupported", "video_rejected", "h264_unsupported", "playback_blocked", "headed_required"]);
 
 // Only the payload types in the screen's media line are negotiated. An
 // unrelated H264 rtpmap (or an inactive/rejected screen) is insufficient.
@@ -75,6 +76,7 @@ export class StreamPlayer {
   private timer: number | null = null;
   private frames: ReturnType<typeof watchFrames> | null = null;
   private deadline = 0;
+  private firstFrameLimit: number | null = null;
   private disconnectedSince: number | null = null;
   private playingSince = 0;
   private restarted = false;
@@ -125,7 +127,8 @@ export class StreamPlayer {
       case "rtc.fallback":
         if (event.generation !== this.generation) {
           // A sender may fail before the new config reaches the receiver.
-          if (!this.waiting || !event.generation || event.generation <= (this.generation ?? 0)) return;
+          const initialFailure = this.generation === undefined && event.generation === 1;
+          if ((!this.waiting && !initialFailure) || !event.generation || event.generation <= (this.generation ?? 0)) return;
           this.generation = event.generation;
         }
         if (this.peer || this.waiting || !this.playback.fallbackReason) this.fallback(event.reason, false);
@@ -222,6 +225,7 @@ export class StreamPlayer {
       const pc = new RTCPeerConnection(options);
       this.peer = pc;
       this.deadline = performance.now() + CONNECT_MS;
+      this.firstFrameLimit = this.deadline + FIRST_FRAME_GRACE_MS;
       if (!this.playback.fallbackReason) this.change({ transport: "webrtc", phase: "connecting", fallbackReason: null });
       pc.onconnectionstatechange = pc.oniceconnectionstatechange = () => {
         if (pc === this.peer) this.watch();
@@ -315,6 +319,15 @@ export class StreamPlayer {
     const pc = this.peer;
     if (!pc || document.hidden) return;
     const now = performance.now();
+    const iceReady = pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed";
+    if (iceReady && this.answered && this.firstFrameLimit !== null) {
+      // A late ICE success can leave only milliseconds for DTLS and the first
+      // keyframe. Grant time once, never on a restart or an established stream.
+      if (!this.restarted && this.lastFrameAt === null) {
+        this.deadline = Math.max(this.deadline, Math.min(this.firstFrameLimit, now + FIRST_FRAME_GRACE_MS));
+      }
+      this.firstFrameLimit = null;
+    }
     const fastSample = this.frames?.needsSamples && (this.acceptsJpeg || this.playback.phase !== "playing");
     if (now - this.sampledAt >= (fastSample ? 500 : 2_000) && !this.sampling) {
       this.sampledAt = now;
@@ -334,7 +347,7 @@ export class StreamPlayer {
     // Never start a second exchange on top of unresolved SDP operations.
     if (this.answering) return this.fallback("signaling_timeout");
     if (this.acceptsJpeg || this.restarted || !this.signal({ type: "rtc.restart" })) {
-      if (lost || (this.answered && !["connected", "completed"].includes(pc.iceConnectionState))) {
+      if (lost || (this.answered && !iceReady)) {
         return this.fallback("ice_failed");
       }
       if (!this.answered) return this.fallback("signaling_timeout");
@@ -449,6 +462,7 @@ export class StreamPlayer {
     this.answered = false;
     this.answering = false;
     this.restarted = false;
+    this.firstFrameLimit = null;
     this.sampling = false;
     this.sampledAt = 0;
     this.hasReport = false;

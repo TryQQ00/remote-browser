@@ -225,6 +225,52 @@ test("legacy signaling permits one ICE restart, then JPEG without new message ty
   assert.equal(states.at(-1)?.fallbackReason, "signaling_timeout");
 });
 
+test("ICE at 5892 ms gets time for the first picture instead of restarting at 6006 ms", async t => {
+  const { player, peers, sent, advance, track, present, states } = setup(t);
+  player.handle({ ...config, generation: 1 });
+  player.handle({ ...offer, generation: 1 });
+  await flush();
+  track();
+  const pc = peers[0]!;
+  pc.iceConnectionState = "checking";
+  advance(5_004);
+  pc.iceConnectionState = "connected";
+  advance(888);
+  advance(114);
+  assert.equal(sent.some(m => m.type === "rtc.restart"), false);
+  assert.equal(states.at(-1)?.phase, "connecting");
+  advance(500);
+  present();
+  assert.equal(states.at(-1)?.phase, "playing");
+  pc.iceConnectionState = "completed";
+  advance(3_999);
+  assert.equal(sent.some(m => m.type === "rtc.restart"), false);
+  advance(1);
+  assert.equal(sent.at(-1)?.type, "rtc.restart", "playing deadline stays at four seconds");
+});
+
+for (const connectedAt of [5_892, 6_075]) {
+  test(`one grace after late ICE at ${connectedAt} ms, capped at 9000 ms from config`, async t => {
+    const { player, peers, sent, advance } = setup(t);
+    player.handle({ ...config, generation: 1 });
+    player.handle({ ...offer, generation: 1 });
+    await flush();
+    const pc = peers[0]!;
+    pc.iceConnectionState = "checking";
+    advance(5_000);
+    pc.iceConnectionState = "connected";
+    advance(connectedAt - 5_000);
+    pc.iceConnectionState = "completed";
+    advance(500);
+    player.handle({ ...config, generation: 1 });
+    pc.iceConnectionState = "connected";
+    advance(Math.min(9_000, connectedAt + 3_000) - connectedAt - 501);
+    assert.equal(sent.some(m => m.type === "rtc.restart"), false);
+    advance(1);
+    assert.equal(sent.at(-1)?.type, "rtc.restart");
+  });
+}
+
 test("a failed ICE restart requests another peer and keeps JPEG until a fresh frame, twice", async t => {
   const { player, sent, peers, states, advance, track, present, callback, pending } = setup(t);
   player.handle({ ...config, generation: 1 });
@@ -434,4 +480,14 @@ test("peer-reflexive TURN pair retains relay protocol without exposing addresses
   assert.equal(stats.localType, "prflx");
   assert.equal(stats.relayProtocol, "udp");
   assert.equal(JSON.stringify(stats).includes("private"), false);
+});
+
+test("bind failure before config still leaves a recoverable JPEG session", t => {
+  const { player, sent, advance, pending } = setup(t);
+  player.handle({ type: "rtc.fallback", generation: 1, reason: "port_unavailable" });
+  player.jpegDisplayed();
+  advance(1300);
+  assert.deepEqual(sent, [{ type: "rtc.retry", generation: 1 }]);
+  player.handle({ type: "rtc.fallback", generation: 2, reason: "headed_required" });
+  assert.equal(pending(), 0);
 });

@@ -555,7 +555,7 @@ export class ConnectionManager {
   private fallback(bridge: Bridge, reason: string, notifyAgent: boolean): void {
     this.stopMedia(bridge);
     bridge.failures[reason] = (bridge.failures[reason] ?? 0) + 1;
-    bridge.retryable = !["unsupported", "h264_unsupported", "video_rejected", "headed_required"].includes(reason);
+    bridge.retryable = !["unsupported", "h264_unsupported", "video_rejected", "playback_blocked", "headed_required"].includes(reason);
     const event = { type: "rtc.fallback", reason, generation: bridge.generation } as const;
     if (notifyAgent) this.sendToAgentNow(bridge, event);
     this.sendClientJson(bridge, event);
