@@ -16,9 +16,11 @@ const listener = net.createServer(socket => {
   remote.on("error", () => socket.destroy());
   socket.pipe(remote).pipe(socket);
 });
-listener.listen(3100);
+listener.listen(3100, "127.0.0.1");
 await once(listener, "listening");
-const child = spawn(process.execPath, [process.env.LOAD_NAV === "1" ? "scripts/testing/slow-navigation.mjs" : "scripts/testing/media-load.mjs"], {
+const program = process.env.E2E_ISOLATED_RECEIVER === "1" ? "e2e" :
+  process.env.LOAD_NAV === "1" ? "slow-navigation" : "media-load";
+const child = spawn(process.execPath, ["scripts/testing/" + program + ".mjs"], {
   stdio: "inherit", env: { ...process.env, E2E_BROWSER_CHANNEL: "chrome", LOAD_EDGE: target },
 });
 child.on("exit", code => {

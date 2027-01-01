@@ -9,6 +9,10 @@ export E2E_ADMIN_TEMP_PASSWORD="$ADMIN_TEMP_PASSWORD"
 export E2E_BASE_URL="${E2E_BASE_URL:-http://localhost:3100}"
 export E2E_TEST_PAGE_URL="${E2E_TEST_PAGE_URL:-http://page.test/}"
 
+if [ "${E2E_EXPECT_WEBRTC:-0}" = "1" ]; then
+  exec bash scripts/testing/run-rtc-e2e.sh
+fi
+
 cleanup() {
   local status=$?
   if [ "$status" -ne 0 ]; then

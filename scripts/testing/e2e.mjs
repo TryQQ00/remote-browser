@@ -134,6 +134,54 @@ async function waitForNewEmployeeConnection(adminApi, userId, previousId, timeou
   throw new Error("Employee browser did not reconnect after the admin restart");
 }
 
+// A Playwright emulation, not an operating-system keyboard test.
+async function mobileInput(browser, employeeApi) {
+  const context = await browser.newContext({
+    viewport: {width:390,height:844}, isMobile:true, hasTouch:true, deviceScaleFactor:2,
+  });
+  await context.addCookies((await employeeApi.storageState()).cookies);
+  const page = await context.newPage();
+  await page.goto(BASE_URL + "/workspace");
+  await waitForOnline(page);
+  await navigateRemote(page, TEST_PAGE + "mobile.html");
+  await waitForTabTitle(page, "touch-ready");
+  const area = page.locator(".browser-screen");
+  await area.tap();
+  await page.locator(".keyboard-toggle").waitFor({state:"visible"});
+  await area.tap();
+  await page.waitForFunction(() => document.activeElement?.classList.contains("key-capture"));
+  await page.keyboard.insertText("Привет");
+  await waitForTabTitle(page, "touch-step-1");
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Input.imeSetComposition",{text:" ми",selectionStart:3,selectionEnd:3});
+  await cdp.send("Input.imeSetComposition",{text:" мир",selectionStart:4,selectionEnd:4});
+  await cdp.send("Input.insertText",{text:" мир"});
+  await waitForTabTitle(page, "touch-step-2");
+  await page.locator('[aria-label="Текст и буфер"]').click();
+  await page.getByPlaceholder("Вставьте или наберите текст…").fill("!");
+  await page.getByRole("button",{name:"Вставить в страницу",exact:true}).click();
+  await waitForTabTitle(page, "touch-step-3");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({width:844,height:390});
+  await page.waitForFunction(() => {
+    const video=document.querySelector("video.browser-video");
+    return video.videoWidth > video.videoHeight && video.videoHeight > 0;
+  });
+  await page.evaluate(() => {
+    Object.defineProperty(document,"hidden",{configurable:true,value:true});
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await waitForOnline(page);
+  await waitForTabTitle(page,"touch-step-3");
+  await context.close();
+  console.log("[e2e] touch proxy, Cyrillic, IME, paste, rotation and simulated visibility return OK");
+}
+
 async function main() {
   const adminApi = await request.newContext({ baseURL: BASE_URL });
   const employeeApi = await request.newContext({ baseURL: BASE_URL });
@@ -259,6 +307,11 @@ async function main() {
     );
     console.log("[e2e] shared folder upload is visible to the admin session");
 
+    if (process.env.E2E_MOBILE === "1") {
+      await employeeContext.close();
+      employeePage = null;
+      await mobileInput(browser, employeeApi);
+    }
     console.log("E2E OK");
   } catch (error) {
     mkdirSync("test-results", { recursive: true });

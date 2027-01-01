@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="UTF-8">
+<title>touch-ready</title>
+<style>
+  body { margin:0; background:#39475b; }
+  #input { position:fixed; inset:24% 4% 24%; background:white; padding:16px; font:22px sans-serif; }
+</style>
+<div id="input" contenteditable="true"></div>
+<script>
+  input.addEventListener("input", () => {
+    const seen = ["Привет", "Привет мир", "Привет мир!"].indexOf(input.textContent);
+    document.title = seen === -1 ? "touch-edit" : "touch-step-" + (seen + 1);
+  });
+</script>
