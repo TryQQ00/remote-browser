@@ -37,6 +37,8 @@
 
   const state = {
     initialSeen: false,
+    chat: false,
+    lastMarker: null,
     awaitColor: null,
     activeProbe: null,
     probes: [],
@@ -75,7 +77,9 @@
     };
   }
 
-  function resetScenario() {
+  function resetScenario(mode) {
+    state.chat = mode === "chat";
+    state.lastMarker = null;
     state.recording.frames.length = 0;
     state.recording.draws.length = 0;
     state.recording.sends.length = 0;
@@ -88,7 +92,8 @@
     state.counters.draws = 0;
     state.counters.keyDownSends = 0;
     state.errors.length = 0;
-    armInitial();
+    if (!mode || mode === "static" || mode === "animated") armInitial();
+    else state.awaitColor = null;
     return true;
   }
 
@@ -265,10 +270,49 @@
     }
   }
 
-  function onDraw(width, height, transport, sample) {
+  // chat.html draws this strip from the source's animation callback. A frame
+  // ID is not a timestamp. Only the local clock is used for probe latency.
+  const strip = document.createElement("canvas");
+  strip.width = 48;
+  strip.height = 1;
+  const stripCtx = strip.getContext("2d", { willReadFrequently: true });
+  stripCtx.imageSmoothingEnabled = false;
+  function readMarker(source, width, height) {
+    originalDrawImage.call(stripCtx, source, width * .08, Math.floor(height * .03),
+      width * .80, 1, 0, 0, 48, 1);
+    const data = stripCtx.getImageData(0, 0, 48, 1).data;
+    const bytes = new Uint8Array(6);
+    for (let i = 0; i < 48; i++) {
+      const value = data[4 * i + 1];
+      if (value > 80 && value < 175) return null;
+      if (value >= 175) bytes[i >> 3] |= (128 >> (i % 8));
+    }
+    if (bytes.reduce((a, b) => a ^ b, 0) !== 0xa5) return null;
+    return { frame: bytes[0] * 256 + bytes[1], action: bytes[2] * 256 + bytes[3], sourceFps: bytes[4] };
+  }
+
+  function onDraw(width, height, transport, source, sample) {
+    const visible = document.querySelector(".browser-screen")?.dataset.transport;
+    if (visible && visible !== transport) return;
     const t = now();
     state.counters.draws += 1;
-    state.recording.draws.push({ t, width, height, transport });
+    const draw = { t, width, height, transport };
+    state.recording.draws.push(draw);
+
+    if (state.chat) {
+      const marker = readMarker(source, width, height);
+      if (!marker) return;
+      Object.assign(draw, marker);
+      state.lastMarker = marker;
+      const probe = state.probes[state.activeProbe];
+      if (probe && !probe.failed && probe.sendAt !== null && probe.domKeydownAt !== null &&
+          marker.action === (((probe.sequence & 8191) << 3) | (probe.key.charCodeAt(0) - 97))) {
+        probe.drawAt = t;
+        probe.done = true;
+        state.activeProbe = null;
+      }
+      return;
+    }
 
     if (state.awaitColor && !state.awaitColor.seen) {
       const rgb = sample();
@@ -315,7 +359,7 @@
     const result = originalDrawImage.apply(this, args);
     try {
       if (this && isBrowserCanvas(this.canvas)) {
-        onDraw(this.canvas.width, this.canvas.height, "websocket", () => sampleCenter(this));
+        onDraw(this.canvas.width, this.canvas.height, "websocket", this.canvas, () => sampleCenter(this));
       }
     } catch (error) {
       pushError("draw hook: " + (error && error.message ? error.message : String(error)));
@@ -342,7 +386,7 @@
       const { videoWidth: w, videoHeight: h } = video;
       if (!video.srcObject || !w || !h) return;
       try {
-        onDraw(w, h, "webrtc", () => {
+        onDraw(w, h, "webrtc", video, () => {
           originalDrawImage.call(context, video, Math.floor(w / 2), Math.floor(h / 2), 1, 1, 0, 0, 1, 1);
           const pixel = context.getImageData(0, 0, 1, 1).data;
           return [pixel[0], pixel[1], pixel[2]];
@@ -355,12 +399,14 @@
   }, true);
 
   let latestPeer = null;
+  let peerNumber = 0;
   const NativePeer = window.RTCPeerConnection;
   if (typeof NativePeer === "function") {
     window.RTCPeerConnection = class extends NativePeer {
       constructor(...args) {
         super(...args);
         latestPeer = this;
+        peerNumber++;
       }
     };
   }
@@ -368,7 +414,9 @@
   async function mediaSample() {
     const transport = document.querySelector(".browser-screen")?.dataset.transport ?? "websocket";
     if (transport !== "webrtc" || !latestPeer) return { t: now(), transport };
-    const report = await latestPeer.getStats();
+    const peer = latestPeer;
+    const peerId = peerNumber;
+    const report = await peer.getStats();
     const entries = Array.from(report.values());
     const video = entries.find((r) => r.type === "inbound-rtp" && (r.kind ?? r.mediaType) === "video");
     if (!video) return { t: now(), transport };
@@ -376,23 +424,28 @@
     return {
       t: now(),
       transport,
+      peerId,
       bytesReceived: video.bytesReceived,
       framesReceived: video.framesReceived,
       framesDecoded: video.framesDecoded,
       jitterBufferDelay: video.jitterBufferDelay,
       jitterBufferEmittedCount: video.jitterBufferEmittedCount,
       totalDecodeTime: video.totalDecodeTime,
-      immediatePlayout: !!latestPeer.remoteDescription?.sdp.includes("rtp-hdrext/playout-delay") &&
-        !!latestPeer.localDescription?.sdp.includes("rtp-hdrext/playout-delay"),
+      immediatePlayout: !!peer.remoteDescription?.sdp.includes("rtp-hdrext/playout-delay") &&
+        !!peer.localDescription?.sdp.includes("rtp-hdrext/playout-delay"),
       framesDropped: video.framesDropped,
       freezeCount: video.freezeCount,
       packetsLost: video.packetsLost,
+      packetsReceived: video.packetsReceived,
+      nackCount: video.nackCount,
+      pliCount: video.pliCount,
       jitter: video.jitter,
       roundTripTime: pair?.currentRoundTripTime,
       codec: report.get(video.codecId)?.mimeType,
       localType: report.get(pair?.localCandidateId)?.candidateType,
       relayProtocol: report.get(pair?.localCandidateId)?.relayProtocol,
-      icePolicy: latestPeer.getConfiguration().iceTransportPolicy,
+      protocol: report.get(pair?.localCandidateId)?.protocol,
+      icePolicy: peer.getConfiguration().iceTransportPolicy,
       remoteType: report.get(pair?.remoteCandidateId)?.candidateType,
       width: video.frameWidth,
       height: video.frameHeight,
@@ -504,6 +557,7 @@
   function getRecording() {
     return {
       initialSeen: state.initialSeen,
+      marker: state.lastMarker,
       awaitColor: state.awaitColor
         ? {
             seen: state.awaitColor.seen,
@@ -525,6 +579,7 @@
 
   function snapshot() {
     return {
+      marker: state.lastMarker,
       transport: document.querySelector(".browser-screen")?.dataset.transport ?? "websocket",
       initialSeen: state.initialSeen,
       frames: state.counters.frames,

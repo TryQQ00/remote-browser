@@ -8,7 +8,11 @@
  *   LOAD_DURATION_SECONDS=3600 LOAD_OUT=test-results/soak node scripts/testing/media-load.mjs
  * LOAD_EXPECT=websocket measures JPEG. LOAD_FORCE_FALLBACK=1 additionally
  * disables WebRTC in the receiver. LOAD_ICE=relay forces the client to TURN.
- * LOAD_DEVICE=fullhd|desktop|retina|phone changes receiver geometry only.
+ * LOAD_DEVICE=fullhd|desktop|hd|retina|phone changes receiver geometry only.
+ * LOAD_DEVICE=hd LOAD_PHASES=chat,chat,chat measures 1280x720 rAF scrolling
+ * with source frame numbers. LOAD_ICE=relay LOAD_RELAY=udp|tcp checks TURN.
+ * LOAD_LOOPBACK_TURN_PORT=<local TCP forward> requires relay/tcp and a local
+ * receiver. LOAD_CHAT_FPS=30 is an optional lighter source, a separate test.
  * LOAD_SCREENSHOTS=1 captures fixture content only. No raw socket logs,
  * Playwright traces, storage state, URLs, credentials or page titles are saved.
  */
@@ -18,6 +22,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { chromium, request } from "playwright";
 import { DEFAULTS, PALETTE, PAGE_TITLES } from "./latency/constants.mjs";
 import { checkGeometry } from "./check-geometry.mjs";
+import { mediaWindows } from "./media-windows.mjs";
 
 const env = process.env;
 const base = env.E2E_BASE_URL ?? DEFAULTS.baseUrl;
@@ -31,13 +36,19 @@ const forceFallback = env.LOAD_FORCE_FALLBACK === "1";
 const transport = env.LOAD_EXPECT || (forceFallback ? "websocket" : "webrtc");
 const rtc = transport === "webrtc";
 const ice = env.LOAD_ICE || "any";
+const relayProtocol = env.LOAD_RELAY;
+const loopbackPort = env.LOAD_LOOPBACK_TURN_PORT;
+const chatFps = Number(env.LOAD_CHAT_FPS || 0);
 const channel = env.E2E_BROWSER_CHANNEL || env.CHROME_CHANNEL;
 const screenshots = env.LOAD_SCREENSHOTS === "1";
 const outage = env.LOAD_OUTAGE;
+const timedOutage = env.LOAD_OUTAGE_CLOCK === "1";
+const outageCount = Number(env.LOAD_OUTAGE_COUNT || 1);
 const probeGap = Number(env.LOAD_PROBE_MS ?? DEFAULTS.probeIntervalMs);
 const modes = ["read", "typing", "scroll", "reply", "animated", "mixed"];
 const phases = (env.LOAD_PHASES || modes.join(",")).split(",").map(s => s.trim());
 const screens = {
+  hd: { viewport: { width: 1280, height: 816 } },
   desktop: { viewport: DEFAULTS.viewport },
   fullhd: { viewport: { width: 1920, height: 1080 } },
   retina: { viewport: DEFAULTS.viewport, deviceScaleFactor: 2 },
@@ -73,13 +84,19 @@ function validate() {
   check(/^http:\/\/(localhost|127\.0\.0\.1):\d{1,5}$/.test(base), "loopback_e2e_origin_required");
   check([1, 2, 3].includes(count), "invalid_user_count");
   check(Object.hasOwn(screens, device) && ["low", "balanced", "high"].includes(quality), "invalid_screen_or_quality");
-  check(phases.every(p => [...modes, "static"].includes(p)), "invalid_phase");
+  check(phases.every(p => [...modes, "static", "chat"].includes(p)), "invalid_phase");
   check([phaseMs, durationMs, probeGap].every(Number.isFinite) && phaseMs >= 1000 &&
     phaseMs <= 3600000 && durationMs >= 0 && probeGap >= 50, "invalid_duration");
   check(["webrtc", "websocket"].includes(transport) && (!forceFallback || !rtc), "invalid_transport");
   check(["direct", "relay", "any"].includes(ice) && (rtc || ice === "any"), "invalid_ice");
+  if (relayProtocol) check(ice === "relay" && ["udp", "tcp"].includes(relayProtocol), "invalid_relay");
+  if (loopbackPort !== undefined) check(ice === "relay" && relayProtocol === "tcp" && !env.LOAD_EDGE &&
+    /^[1-9]\d{0,4}$/.test(loopbackPort) && Number(loopbackPort) <= 65535, "invalid_loopback_turn");
+  check([0, 30].includes(chatFps), "invalid_chat_fps");
   if (outage) check(env.LOAD_EDGE && rtc && count === 1 && ["restart", "fallback"].includes(outage),
     "isolated_receiver_required");
+  if (timedOutage || outageCount !== 1) check(outage && timedOutage && [1, 2].includes(outageCount) &&
+    phases.at(-1) === "chat" && device !== "phone", "outage_needs_isolated_chat");
 }
 
 async function api(client, method, route, data, csrf) {
@@ -116,20 +133,48 @@ async function login(client, username, temp, final, fresh = false) {
 function observe() {
   const state = window.__rbLoad = {
     ready: 0, jpeg: 0, fallback: 0, configured: 0, restarts: 0, current: "", progress: 0, viewport: null,
+    timeline: [],
   };
+  const record = (event, data = {}) => state.timeline.push({ t: performance.now(), event, ...data });
+  const signal = (msg, direction) => {
+    if (!/^rtc\.(config|offer|answer|restart|retry|fallback|playing)$/.test(msg?.type)) return;
+    const reason = /^[a-z_]{1,48}$/.test(msg.reason) ? msg.reason : undefined;
+    const generation = Number.isSafeInteger(msg.generation) ? msg.generation : undefined;
+    record(msg.type, { direction, reason, generation });
+  };
+  new MutationObserver(changes => {
+    if (!changes.some(item => item.target.matches?.(".browser-screen"))) return;
+    const target = document.querySelector(".browser-screen");
+    if (target) record("playback", { transport: target.dataset.transport, phase: target.dataset.state });
+  }).observe(document, { subtree: true, attributeFilter: ["data-transport", "data-state"] });
+  if (window.RTCPeerConnection) {
+    window.RTCPeerConnection = class extends window.RTCPeerConnection {
+      constructor(...args) {
+        super(...args);
+        record("peer");
+        this.addEventListener("iceconnectionstatechange", () => record("ice", { phase: this.iceConnectionState }));
+        this.addEventListener("connectionstatechange", () => record("connection", { phase: this.connectionState }));
+      }
+    };
+  }
   window.WebSocket = class extends window.WebSocket {
     send(payload) {
-      if (typeof payload === "string" && payload.includes('"rtc.restart"') &&
-          JSON.parse(payload).type === "rtc.restart") state.restarts++;
+      if (typeof payload === "string" && payload.includes('"rtc.')) {
+        const msg = JSON.parse(payload);
+        if (msg.type === "rtc.restart") state.restarts++;
+        signal(msg, "send");
+      }
       super.send(payload);
     }
 
     constructor(...args) {
       super(...args);
+      this.addEventListener("close", event => record("ws.close", { code: event.code }));
       this.addEventListener("message", event => {
         if (typeof event.data !== "string") { state.jpeg++; return; }
         const msg = JSON.parse(event.data);
-        if (msg.type === "ready") { state.ready++; state.current = ""; }
+        signal(msg, "receive");
+        if (msg.type === "ready") { state.ready++; state.current = ""; record("ready"); }
         if (msg.type === "rtc.config") state.configured++;
         if (msg.type === "rtc.fallback") state.fallback++;
         if (msg.type === "viewport") state.viewport = { width: msg.width, height: msg.height };
@@ -138,7 +183,7 @@ function observe() {
         state.current = "";
         state.progress = 0;
         if (!tab?.url?.startsWith("http://page.test/")) return;
-        const match = /^(rb-workload-(?:read|typing|scroll|reply)-[123]-\d+)-(\d+)$/.exec(tab.title);
+        const match = /^(rb-workload-(?:read|typing|scroll|reply|chat)-[123]-\d+)-(\d+)$/.exec(tab.title);
         if (match) { state.current = match[1]; state.progress = Number(match[2]); }
         if (/^rb-latency-(?:anim|static)$/.test(tab.title)) state.current = tab.title;
       });
@@ -176,8 +221,22 @@ async function createWorker(browser, admin, adminCsrf, users, id) {
   await api(context.request, "PUT", "workspace/preferences", { quality }, worker.csrf);
   const override = forceFallback ? "window.RTCPeerConnection = undefined;"
     : ice === "relay" ? `window.RTCPeerConnection = class extends window.RTCPeerConnection {
-        constructor(config) { super({...config, iceTransportPolicy: 'relay'}); }
-        setConfiguration(config) { super.setConfiguration({...config, iceTransportPolicy: 'relay'}); }
+        static relay(config) {
+          const protocol = ${JSON.stringify(relayProtocol)};
+          const localPort = ${JSON.stringify(loopbackPort)};
+          if (!protocol) return {...config, iceTransportPolicy: 'relay'};
+          const iceServers = (config.iceServers || []).map(server => ({
+            ...server, urls: [server.urls].flat().filter(url => url.startsWith('turn:') &&
+              (url.endsWith('?transport=' + protocol) || (protocol === 'udp' && !url.includes('?'))))
+          })).filter(server => server.urls.length);
+          if (!iceServers.length) throw Error('missing_test_turn_transport');
+          if (localPort) {
+            for (const server of iceServers) server.urls = ['turn:127.0.0.1:' + localPort + '?transport=tcp'];
+          }
+          return {...config, iceServers, iceTransportPolicy: 'relay'};
+        }
+        constructor(config) { super(window.RTCPeerConnection.relay(config)); }
+        setConfiguration(config) { super.setConfiguration(window.RTCPeerConnection.relay(config)); }
       };` : "";
   // In an isolated netem viewer both peers are on the same E2E bridge.
   // Change only the announced destination, never the auth or ICE credentials.
@@ -207,6 +266,11 @@ async function createWorker(browser, admin, adminCsrf, users, id) {
   }
   await page.goto("/workspace", { waitUntil: "domcontentloaded" });
   await online(worker);
+  if (device === "hd") {
+    const area = await page.locator(".browser-area").boundingBox();
+    await page.setViewportSize({ width: 1280, height: 816 + 720 - Math.round(area.height) });
+    await page.waitForFunction(() => window.__rbLoad.viewport?.width === 1280 && window.__rbLoad.viewport?.height === 720);
+  }
   emit("online", { worker: id });
 }
 
@@ -237,6 +301,8 @@ function checkMedia(sample) {
     const relay = sample.localType === "relay" || sample.remoteType === "relay" ||
       ["udp", "tcp", "tls"].includes(sample.relayProtocol);
     if (ice === "relay") check(sample.icePolicy === "relay", "relay_policy_missing");
+    if (relayProtocol) check(sample.relayProtocol === relayProtocol, "unexpected_relay_protocol");
+    if (ice === "direct") check(sample.protocol === "udp", "unexpected_direct_protocol");
     check(sample.localType && sample.remoteType && relay === (ice === "relay"), "unexpected_ice_path");
   }
 }
@@ -251,6 +317,32 @@ async function verifyConnections(admin) {
     return w.slot;
   });
   check(new Set(ids).size === count, "slot_collision");
+  return connections;
+}
+
+// Only the admin receives sender statistics. Older servers expose just the
+// JPEG pump. Do not copy connection objects (they contain identity metadata).
+async function observeSenders(admin, phase, seq, start, initial) {
+  const fields = ["fps", "bitrateKbps", "width", "height", "level", "targetFps", "targetKbps",
+    "cpuPct", "hostCpuPct", "stealPct", "throttlePct", "memoryPressure", "drops",
+    "captureMs", "encodeMs", "damageMs", "readMs", "convertMs", "scaleMs", "x264Ms",
+    "pullMs", "sendMs", "activityWaitMs", "captureOpens", "captureCloses", "queueAgeMs", "queueDepth"];
+  const latest = new Map(initial.map(c => [c.slotId, c.mediaStatsAt]));
+  for (let second = 1; second <= Math.floor(phaseMs / 1000); second++) {
+    await sleep(Math.max(0, start + second * 1000 - Date.now()));
+    const connections = await verifyConnections(admin);
+    for (const w of workers) {
+      const { frameStats, mediaStats: stats, mediaStatsAt } = connections.find(c => c.userId === w.uid);
+      const item = { slot: w.slot, seq, phase, mode: w.mode, second, bufferedBytes: frameStats?.bufferedBytes,
+        level: Number.isInteger(stats?.level) ? stats.level : null };
+      if (stats && mediaStatsAt && mediaStatsAt !== latest.get(w.slot)) {
+        latest.set(w.slot, mediaStatsAt);
+        item.encoder = Object.fromEntries(fields.filter(key => Number.isFinite(stats[key])).map(k => [k, round(stats[k])]));
+        if (/^[a-z_]{1,32}$/.test(stats.transition)) item.encoder.transition = stats.transition;
+      }
+      appendFileSync(path.join(out, "senders.jsonl"), JSON.stringify(item) + "\n");
+    }
+  }
 }
 
 async function verifyFixture(w) {
@@ -289,22 +381,53 @@ async function capture(w, browser) {
   emit("fixture_screenshots", { device, viewport, localReference: !!viewport });
 }
 
+// Device pixels, cropped without scaling. Only the known local chat is
+// captured and only after all workers have finished their measured interval.
+async function captureChat(w, stage) {
+  const clip = await w.page.evaluate(({ color, title }) => {
+    if (window.__rbLoad.current !== title || !window.__rbLoad.marker(color)) return null;
+    const rtc = document.querySelector(".browser-screen").dataset.transport === "webrtc";
+    const source = document.querySelector(rtc ? "video.browser-video" : "canvas.browser-canvas");
+    const width = rtc ? source.videoWidth : source.width;
+    const height = rtc ? source.videoHeight : source.height;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.min(780, Math.floor(width * .86));
+    canvas.height = Math.min(360, Math.floor(height * .74));
+    canvas.getContext("2d").drawImage(source, -Math.floor(.065 * width), -Math.ceil(.06 * height));
+    return { width, height, image: canvas.toDataURL("image/png").split(",")[1] };
+  }, { color: w.marker, title: w.title });
+  check(clip, "chat_fixture_changed");
+  writeFileSync(path.join(out, w.slot + "-chat-" + stage + ".png"), Buffer.from(clip.image, "base64"));
+  emit("chat_clip", { slot: w.slot, stage, width: clip.width, height: clip.height });
+}
+
+async function stopAndCaptureChat() {
+  await Promise.all(workers.map(w => captureChat(w, "moving")));
+  await Promise.all(workers.map(async w => {
+    await w.page.keyboard.press("z");
+    await w.page.waitForFunction(() => window.__rbLatency.snapshot().marker?.frame === 0);
+    await captureChat(w, "stopped");
+  }));
+  await sleep(10_000);
+  await Promise.all(workers.map(w => captureChat(w, "settled")));
+}
+
 async function navigate(w, mode, seq, browser) {
   const { page, id } = w;
   w.mode = mode;
   w.probe = mode === "animated" || mode === "static";
   const title = w.title = w.probe ? PAGE_TITLES[mode] : ["rb-workload", mode, id, seq].join("-");
   const fixture = w.probe ? "latency.html?anim=" + (mode === "animated" ? 1 : 0)
-    : "workload.html?mode=" + mode;
+    : mode === "chat" ? "chat.html?mode=chat&fps=" + chatFps : "workload.html?mode=" + mode;
   const url = "http://page.test/" + fixture + "&worker=" + id + "&seq=" + seq;
   const address = page.locator('input[aria-label="Адрес сайта"]');
   await address.click();
   await address.fill(url);
   await sleep(120);
-  await page.evaluate(() => {
-    window.__rbLatency.resetScenario();
+  await page.evaluate(mode => {
+    window.__rbLatency.resetScenario(mode);
     window.__rbLoad.current = "";
-  });
+  }, mode);
   await address.press("Enter");
   await page.waitForFunction(title => window.__rbLoad?.current === title, title, { polling: 50 });
   if (w.probe) {
@@ -314,6 +437,13 @@ async function navigate(w, mode, seq, browser) {
     return;
   }
   await verifyFixture(w);
+  if (mode === "chat") {
+    await page.locator(".key-capture").focus();
+    await page.waitForFunction(() => {
+      const marker = window.__rbLatency.snapshot().marker;
+      return marker?.sourceFps > 0 && marker.action === 0;
+    });
+  }
   if (screenshots && mode === "read" && id === 1 && !w.captured) {
     await sleep(750);
     await capture(w, browser);
@@ -344,7 +474,7 @@ async function navigate(w, mode, seq, browser) {
 
 async function workload(w, deadline) {
   const { page, mode } = w;
-  const probe = w.probe && device !== "phone";
+  const probe = (w.probe || mode === "chat") && device !== "phone";
   const alphabet = "test note number " + w.id + " ";
   let actions = 0;
   if (!probe && mode !== "typing" && mode !== "scroll") {
@@ -356,7 +486,8 @@ async function workload(w, deadline) {
     let interval;
     if (probe) {
       const entry = PALETTE[(actions + (w.id - 1) * 2) % PALETTE.length];
-      const id = await page.evaluate(({ key, rgb }) => window.__rbLatency.armProbe(key, rgb), entry);
+      const id = await page.evaluate(({ key, rgb, sequence }) =>
+        window.__rbLatency.armProbe(key, rgb, "probe", sequence), { ...entry, sequence: actions + 1 });
       await page.keyboard.press(entry.key);
       try {
         await page.waitForFunction(id => window.__rbLatency.getProbe(id)?.done, id, {
@@ -386,7 +517,24 @@ async function measure(w, phase, seq, deadline) {
   const before = await page.evaluate(() => window.__rbLatency.mediaSample());
   checkMedia(before);
   const started = timestamp();
-  const actions = await workload(w, deadline);
+  const [actions, telemetry] = await Promise.all([
+    workload(w, deadline),
+    page.evaluate(async ({ t, phaseMs }) => {
+      const api = window.__rbLatency;
+      const samples = [];
+      const pings = [];
+      const waitUntil = async target => {
+        while (performance.now() < target) await new Promise(resolve => setTimeout(resolve, target - performance.now()));
+      };
+      for (let second = 1; second <= Math.floor(phaseMs / 1000); second++) {
+        pings.push(api.runPings(1, 0, 800).then(x => x.results[0]));
+        await waitUntil(t + second * 1000);
+        samples.push(await api.mediaSample());
+      }
+      await waitUntil(t + phaseMs);
+      return { samples, pings: (await Promise.all(pings)).filter(Boolean) };
+    }, { t: before.t, phaseMs }),
+  ]);
   const data = await page.evaluate(async before => {
     const api = window.__rbLatency;
     const after = await api.mediaSample();
@@ -404,42 +552,75 @@ async function measure(w, phase, seq, deadline) {
       height: draws.at(-1)?.height ?? document.querySelector(".browser-canvas")?.height,
       maxDrawGap: max([...draws, after].map((x, i) => x.t - (draws[i-1]?.t ?? before.t))),
       buffered: max(buffered.map(s => s.amount)),
-      inputMs: rec.probes.filter(p => p.done).map(p => p.drawAt - p.sendAt),
-      failures: rec.probes.filter(p => !p.done).length,
+      draws, probes: rec.probes,
+      retries: load.timeline.filter(e => inside(e) && e.event === "rtc.retry").length,
+      restarts: load.timeline.filter(e => inside(e) && e.event === "rtc.restart").length,
+      fallbackReasons: load.timeline.filter(e => inside(e) && e.event === "rtc.fallback" && e.direction === "receive")
+        .map(e => e.reason || "unknown"),
+      failures: rec.probes.filter(p => !p.done || p.domKeydownAt === null).length,
       errors: rec.errors.length, jpegTotal: load.jpeg, fallback: load.fallback, configured: load.configured,
       progress: load.progress, ready: load.ready, viewport: load.viewport,
     };
   }, before);
   const after = data.after;
+  w.actions = actions;
+  const detail = mediaWindows({ before, after, phaseMs, mode, draws: data.draws, probes: data.probes, ...telemetry });
+  const valid = data.probes.filter(p => p.done && p.domKeydownAt !== null);
+  const inputMs = valid.map(p => p.drawAt - p.domKeydownAt);
+  const handlingMs = valid.map(p => p.sendAt - p.domKeydownAt);
+  const sendMs = valid.map(p => p.drawAt - p.sendAt);
+  for (const window of detail.windows) {
+    appendFileSync(path.join(out, "windows.jsonl"), JSON.stringify({
+      worker: id, slot: w.slot, seq, phase, mode, ...window,
+    }) + "\n");
+  }
   checkMedia(after);
   if (!w.probe) await verifyFixture(w);
-  if (mode === "typing" || mode === "scroll" || mode === "reply") {
+  if (mode === "typing" || mode === "scroll" || mode === "reply" || mode === "chat") {
     // Tab metadata is polled by Browser Agent every second. Exclude this
     // post-measurement wait from active FPS and throughput.
     await page.waitForFunction(({ target, title }) => {
       const state = window.__rbLoad;
       return state.current === title && state.progress >= target;
-    }, { target: mode === "typing" ? actions : 1, title: w.title }, { timeout: 4_000 })
+    }, { target: mode === "typing" || mode === "chat" ? actions : 1, title: w.title }, { timeout: 4_000 })
       .catch(() => undefined);
     data.progress = await page.evaluate(() => window.__rbLoad.progress);
   }
   const elapsed = after.t - before.t;
-  const delta = prop => Number.isFinite(after[prop]) && Number.isFinite(before[prop])
+  const delta = prop => before.peerId === after.peerId && Number.isFinite(after[prop]) && Number.isFinite(before[prop])
     ? after[prop] - before[prop] : null;
   const received = rtc ? delta("framesReceived") : data.jpegCount;
   const bytes = rtc ? delta("bytesReceived") : data.jpegBytes;
   const perFrame = (duration, count) => delta(count) && delta(duration) !== null
     ? round(delta(duration) * 1000 / delta(count)) : null;
+  const sizeMs = {};
+  let jpegMs = 0;
+  for (let i = 0; i <= data.draws.length; i++) {
+    const image = i ? data.draws[i-1] : before;
+    const key = image.width ? image.width + "x" + image.height : "unknown";
+    const dt = (data.draws[i]?.t ?? after.t) - image.t;
+    if (image.transport === "websocket") jpegMs += dt;
+    sizeMs[key] = (sizeMs[key] ?? 0) + dt;
+  }
   const row = {
     started, seq, phase, mode, worker: id, slot: w.slot, transport, quality, device,
     elapsedMs: round(elapsed), codec: after.codec || "JPEG",
     logical: data.viewport, width: rtc ? after.width : data.width, height: rtc ? after.height : data.height,
-    localIce: after.localType, remoteIce: after.remoteType, relayProtocol: after.relayProtocol, icePolicy: after.icePolicy,
+    localIce: after.localType, remoteIce: after.remoteType, relayProtocol: after.relayProtocol,
+    protocol: after.protocol, icePolicy: after.icePolicy,
     rttMs: round(after.roundTripTime * 1000), jitterMs: round(after.jitter * 1000),
     playoutExtension: after.immediatePlayout,
     jitterBufferMs: perFrame("jitterBufferDelay", "jitterBufferEmittedCount"),
     decodeMs: perFrame("totalDecodeTime", "framesDecoded"),
     lostPackets: delta("packetsLost"), dropped: delta("framesDropped"), freezes: delta("freezeCount"),
+    packets: delta("packetsReceived"), nack: delta("nackCount"), pli: delta("pliCount"),
+    decoded: delta("framesDecoded"), controlRttMs: distribution(telemetry.pings.map(p => p.rttMs)),
+    uniqueFps: distribution(detail.windows.map(s => s.unique)),
+    sourceFps: distribution(detail.windows.map(s => s.sourceFps)),
+    pausesOver500Ms: detail.pauses, maxMotionGapMs: detail.maxGap, unreadableMarkers: detail.unreadable,
+    uniqueFrames: detail.unique, jpegMs: round(jpegMs),
+    retries: data.retries, restarts: data.restarts, fallbackReasons: data.fallbackReasons,
+    sizeMs: Object.fromEntries(Object.entries(sizeMs).map(([key, ms]) => [key, round(ms)])),
     bufferedMaxBytes: data.buffered, maxDrawGapMs: round(data.maxDrawGap),
     received, drawn: data.nDraws, bytes, jpegFrames: data.jpegCount, jpegTotal: data.jpegTotal,
     fallbacks: data.fallback, readyCount: data.ready, exceptions: w.exceptions, instrumentationErrors: data.errors,
@@ -447,10 +628,11 @@ async function measure(w, phase, seq, deadline) {
     fps: round(data.nDraws * 1000 / elapsed),
     mbit: bytes === null ? null : round(bytes * .008 / elapsed),
     actions, progress: data.progress, probeFailures: data.failures,
-    inputToDisplayMs: distribution(data.inputMs),
+    inputToDisplayMs: distribution(inputMs), localHandlingMs: distribution(handlingMs),
+    sendToDisplayMs: distribution(sendMs),
   };
-  rows.push({ ...row, probes: data.inputMs });
-  emit("sample", { ...row, probes: data.inputMs.map(round) });
+  rows.push({ ...row, probes: inputMs });
+  emit("sample", { ...row, probes: inputMs.map(round) });
   check(!rtc || (!data.jpegTotal && !data.fallback), "unexpected_jpeg_or_fallback");
   check(!forceFallback || (data.configured && data.jpegTotal), "fallback_not_exercised");
   check(!rtc || (bytes !== null && bytes >= 0 && received >= 0), "rtc_counter_reset");
@@ -468,9 +650,9 @@ function summarize(selected) {
     jpegFrames: total("jpegFrames"), dropped: total("dropped"), freezes: total("freezes"),
     lostPackets: total("lostPackets"), bufferedMaxBytes: samples("bufferedMaxBytes").max,
     maxDrawGapMs: samples("maxDrawGapMs").max,
-    inputMismatches: selected.filter(r => r.mode === "typing" && r.progress !== r.actions).length,
+    inputMismatches: selected.filter(r => ["typing","chat"].includes(r.mode) && r.progress !== r.actions).length,
     inactive: selected.filter(r => (["typing","scroll","reply","animated"].includes(r.mode) && !r.drawn)
-      || (["scroll","reply"].includes(r.mode) && !r.progress)).length,
+      || (["scroll","reply"].includes(r.mode) && !r.progress) || (r.mode === "chat" && !r.uniqueFrames)).length,
   };
 }
 
@@ -522,12 +704,95 @@ async function checkOutage(w, admin) {
   emit("outage_recovered", { outage, restartMs, restoredMs, restarts, jpeg: state.jpeg });
 }
 
+// Timed mode is only for a netem receiver on the same host clock as the
+// network namespace controller. The controller writes UNIX milliseconds
+// immediately after restoring datagrams. Old files cannot end a new outage.
+async function timedRecovery(w, admin, attempt) {
+  const { page } = w;
+  const before = await page.evaluate(() => ({
+    ready: window.__rbLoad.ready, t: performance.now(), origin: performance.timeOrigin,
+    start: window.__rbLoad.timeline.length,
+  }));
+  const start = Date.now();
+  emit("outage_ready", { outage, attempt });
+  const stamp = path.join(out, attempt === 1 ? "restored" : "restored" + attempt);
+  let restored;
+  while (Date.now() - start < 45_000) {
+    try {
+      const time = Number(readFileSync(stamp, "utf8").trim());
+      if (Number.isSafeInteger(time) && time >= start && time <= Date.now()) {
+        restored = time;
+        break;
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    await sleep(10);
+  }
+  check(restored, "network_restoration_unobserved");
+  const sequence = ++w.actions;
+  const entry = PALETTE[(sequence - 1) % PALETTE.length];
+  const action = ((sequence & 8191) << 3) | (entry.key.charCodeAt(0) - 97);
+  const probe = await page.evaluate(({ key, rgb, sequence }) =>
+    window.__rbLatency.armProbe(key, rgb, "outage", sequence), { ...entry, sequence });
+  await page.keyboard.press(entry.key);
+  // JPEG can match first. Keep looking for the same action on the new track.
+  await page.waitForFunction(({ action, probe }) => {
+    const api = window.__rbLatency;
+    const p = api.getProbe(probe);
+    return p.done && api.getRecording().draws.some(d =>
+      d.transport === "webrtc" && d.t >= p.sendAt && d.action === action);
+  }, { action, probe }, { timeout: 35_000, polling: 50 }).catch(error => {
+    if (error.name !== "TimeoutError") throw error;
+  });
+  await sleep(1200);
+  const result = await page.evaluate(({ action, probe, before }) => {
+    const api = window.__rbLatency;
+    const key = api.getProbe(probe);
+    const draws = api.getRecording().draws.filter(d => d.t > before.t);
+    const fresh = draws.filter(d => key.sendAt !== null && d.t >= key.sendAt && d.action === action);
+    const rtc = fresh.find(d => d.transport === "webrtc");
+    const timeline = window.__rbLoad.timeline.slice(before.start);
+    const jpeg = draws.find(d => d.transport === "websocket");
+    const returned = jpeg && draws.find(d => d.transport === "webrtc" && d.t > jpeg.t);
+    return {
+      first: key.drawAt, firstRtc: rtc?.t, firstTransport: fresh[0]?.transport,
+      keydownAt: key.domKeydownAt, ready: window.__rbLoad.ready, progress: window.__rbLoad.progress,
+      restarts: timeline.filter(x => x.event === "rtc.restart").length,
+      retries: timeline.filter(x => x.event === "rtc.retry").length,
+      newPeers: timeline.filter(x => x.event === "peer").length,
+      jpegMs: jpeg ? (returned?.t ?? performance.now()) - jpeg.t : 0,
+      maxGap: draws.reduce((max, d, i) => Math.max(max, d.t - (draws[i-1]?.t ?? before.t)), 0),
+    };
+  }, { action, probe, before });
+  const delta = t => Number.isFinite(t) ? round(before.origin + t - restored) : null;
+  const sample = await page.evaluate(() => window.__rbLatency.mediaSample());
+  emit("outage_recovered", {
+    outage, attempt, restarts: result.restarts, retries: result.retries, newPeers: result.newPeers,
+    controlMs: delta(result.keydownAt), firstFreshMs: delta(result.first),
+    firstTransport: result.firstTransport, webrtcMs: delta(result.firstRtc),
+    jpegMs: round(result.jpegMs), maxGapMs: round(result.maxGap),
+    status: result.first && result.firstRtc ? "recovered" : "incomplete",
+  });
+  check(result.ready === before.ready && result.progress === sequence, "outage_session_or_action_changed");
+  check(result.maxGap > 500, "outage_not_exercised");
+  check(result.first, "no_fresh_response");
+  check(result.firstRtc, "no_automatic_rtc_return");
+  if (outage === "fallback") check(result.jpegMs > 0, "jpeg_not_exercised");
+  checkMedia(sample);
+  await verifyFixture(w);
+  await verifyConnections(admin);
+}
+
 async function main() {
   validate();
   mkdirSync(out, { recursive: true });
   writeFileSync(path.join(out, "events.jsonl"), "");
-  const settings = { users: count, transport, forceFallback, ice, quality, device, phases,
-    phaseMs, durationMs, probeGap, screenshots, mobileEmulation: device === "phone" };
+  writeFileSync(path.join(out, "windows.jsonl"), "");
+  writeFileSync(path.join(out, "senders.jsonl"), "");
+  const settings = { users: count, transport, forceFallback, ice, relayProtocol, loopbackTurn: !!loopbackPort,
+    chatFps, quality, device, phases,
+    phaseMs, durationMs, probeGap, screenshots, outage, timedOutage, outageCount, mobileEmulation: device === "phone" };
   emit("start", settings);
   let browser, admin, adminCsrf, start, end, failed;
   let stage = "bootstrap";
@@ -555,17 +820,26 @@ async function main() {
         const mode = phase === "mixed" ? ["typing", "scroll", "reply"][(cycle + w.id - 1) % 3] : phase;
         return navigate(w, mode, seq, browser);
       }));
-      await verifyConnections(admin);
+      const initial = await verifyConnections(admin);
       stage = "measure_" + phase;
       const now = Date.now();
       start ??= now;
       emit("phase", { phase, seq, elapsedMs: now - start });
-      await Promise.all(workers.map(w => measure(w, phase, seq, now + phaseMs)));
+      await Promise.all([observeSenders(admin, phase, seq, now, initial),
+        ...workers.map(w => measure(w, phase, seq, now + phaseMs))]);
       end = Date.now();
+      if (screenshots && phase === "chat" && !outage && device !== "phone" && !workers[0].chatCaptured) {
+        await stopAndCaptureChat();
+        workers[0].chatCaptured = true;
+      }
     } while (durationMs ? end - start < durationMs : seq < phases.length);
     if (outage) {
       stage = "outage";
-      await checkOutage(workers[0], admin);
+      if (timedOutage) {
+        for (let attempt = 1; attempt <= outageCount; attempt++) await timedRecovery(workers[0], admin, attempt);
+      } else {
+        await checkOutage(workers[0], admin);
+      }
     }
     stage = "reconnect";
     if (env.LOAD_RECONNECT !== "0") {
@@ -607,6 +881,8 @@ async function main() {
     }
   } finally {
     await Promise.all(workers.map(async w => {
+      const timeline = await w.page?.evaluate(() => window.__rbLoad?.timeline).catch(() => null);
+      if (timeline) emit("timeline", { worker: w.id, slot: w.slot, timeline });
       await api(w.context.request, "POST", "auth/logout", undefined, w.csrf).catch(() => {
         failed ??= { stage: "cleanup", reason: "employee_logout_failed" };
       });
@@ -619,7 +895,8 @@ async function main() {
       settings, status: failed ? "failed" : "ok", failed, started: start && new Date(start).toISOString(),
       finished: timestamp(), workloadWallMs: start ? (end || Date.now()) - start : 0,
       notes: [
-        "Input latency starts at client keydown WS send and ends at the first matching decoded presentation callback or JPEG canvas draw.",
+        "Input latency starts at client keydown capture and ends at the first matching video presentation callback or JPEG canvas draw. Send latency is also recorded separately.",
+        "chat uses numbered visible markers. Unique FPS counts changes in the source frame number in fixed one-second windows. Source FPS is the latest full source-side interval visible on that stream.",
         "FPS counts displayed frames. Delivered FPS and bitrate count inbound video payload, excluding transport overhead. Static scenes can be idle.",
         "Percentiles use linear interpolation. FPS and bitrate samples are per worker per phase. Mixed mode rotates roles. Phase setup is excluded from FPS.",
         "Phone mode is Chromium touch emulation. Character probes use desktop keydown and are disabled for the phone.",

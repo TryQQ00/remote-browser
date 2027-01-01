@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rb-chat</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; color: #18181b; background: white; font: 15px/1.5 Arial,sans-serif; overflow: hidden }
+  header { height: 6vh; display: flex; align-items: center }
+  #worker { width: 8vw; height: 100% }
+  canvas { width: 80vw; height: 100%; image-rendering: pixelated }
+  output { margin-left: 1vw; font: bold 15px monospace }
+  main { height: 74vh; overflow: hidden; scroll-behavior: auto }
+  article, footer { padding: 0 7vw }
+  article { height: 348px; overflow: hidden }
+  h2 { font-size: 15px; color: #144590; margin: 12px 0 }
+  p { margin: 5px 0 }
+  small { font-size: 11px }
+  .gray { color: #656871; font-size: 13px }
+  pre { font: 13px/1.4 monospace; background: #f3f5f8; padding: 12px; border-left: 3px solid #087659 }
+  footer { border-top: 1px solid #cdd1d7; padding-top: 1vh; background: white }
+  #reply { height: 8vh; overflow: hidden }
+  #reply::after { content: "▌"; color: #1766d3 }
+  #edit { height: 8vh; overflow: hidden; border: 1px solid #687788; border-radius: 12px; padding: 8px; overflow-wrap: anywhere }
+</style>
+<header><div id="worker"></div><canvas width="48" height="1"></canvas><output>№ 0</output></header>
+<main>
+  <article>
+    <h2>Как проверить данные перед публикацией?</h2>
+    <p>Сначала сравните исходные записи с итоговой таблицей. Убедитесь, что для пустых списков сумма равна нулю.</p>
+    <p class="gray">13 px · Контроль тонких линий, цветных значков и серых подписей.</p>
+    <p><small>11 px · Бумага, графит, тёмно-синяя тушь. ABCxyz, 0123456789, Il1 | O0.</small></p>
+    <pre>const totals = rows.map(({ name, values }) =&gt; ({
+  name,
+  sum: values.reduce((total, x) =&gt; total + x, 0)
+}))
+console.table(totals)</pre>
+    <p>Проверьте заголовки и порядок столбцов, сопоставьте числа до и после округления.</p>
+    <p class="gray">● Текст · 1 254 &nbsp; ▲ Подписи · 98 &nbsp; ◆ Схемы · 32</p>
+  </article>
+</main>
+<footer><div id="reply"></div><div id="edit" role="textbox" aria-label="Сообщение" contenteditable spellcheck="false"></div></footer>
+<script>
+  const params = new URLSearchParams(location.search);
+  const worker = Number(params.get("worker") || 1);
+  const seq = Number(params.get("seq") || 0);
+  const limited = params.get("fps") === "30";
+  document.getElementById("worker").style.background = ["#e6194b", "#3cb44b", "#4363d8"][worker - 1];
+  const main = document.querySelector("main");
+  const reply = document.querySelector("#reply");
+  const edit = document.querySelector("#edit");
+  const label = document.querySelector("output");
+  const strip = document.querySelector("canvas").getContext("2d", { alpha: false });
+  for (let i = 1; i < 40; i++) main.append(main.firstElementChild.cloneNode(true));
+  const words = "Каждую строку можно проверить отдельно. Для сверки подставим значения в формулу и вычислим сумму.".split(" ");
+  let frame = 0, rate = 0, actions = 0, key = 0, word = 0, stopped = false;
+  let start, previous, count = 0, lastStep = -1;
+  // Read by latency-instrumentation.js on the receiver, including after H.264
+  // scaling. Black/white cells carry frame ID, action ID + key, source FPS and
+  // checksum. No measurements depend on a shared epoch between the two pages.
+  function paint() {
+    const action = ((actions & 8191) << 3) | key;
+    const bytes = [frame >> 8, frame & 255, action >> 8, action & 255, rate];
+    bytes.push(bytes.reduce((a, b) => a ^ b, 0xa5));
+    strip.fillStyle = "black";
+    strip.fillRect(0, 0, 48, 1);
+    strip.fillStyle = "white";
+    bytes.forEach((value, i) => {
+      for (let bit = 0; bit < 8; bit++) if (value & (128 >> bit)) strip.fillRect(i * 8 + bit, 0, 1, 1);
+    });
+  }
+  function report() { document.title = ["rb-workload", "chat", worker, seq, actions].join("-"); }
+  report();
+  edit.focus({ preventScroll: true });
+  window.addEventListener("keydown", event => {
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || stopped) return;
+    if (event.key === "z") {
+      event.preventDefault();
+      stopped = true;
+      edit.blur();
+      main.scrollTop = 348;
+      rate = 0;
+      frame = 0;
+      paint();
+    } else if (/^[a-h]$/.test(event.key)) {
+      key = event.key.charCodeAt(0) - 97;
+      label.textContent = "№ " + ++actions;
+      report();
+      paint();
+    }
+  });
+  function tick(now) {
+    if (stopped) return;
+    start ??= now;
+    previous ??= now;
+    requestAnimationFrame(tick);
+    // Optional CPU comparison only. Keep the same pixels/s and reply speed.
+    // The default has no rate cap and the strip reports actual update rate.
+    if (limited) {
+      const step = Math.floor((now - start + 1) * 30 / 1000);
+      if (step === lastStep) return;
+      lastStep = step;
+    }
+    if (now - previous >= 1000) {
+      rate = Math.min(255, Math.round(count * 1000 / (now - previous)));
+      count = 0;
+      previous = now;
+    }
+    const position = (now - start) * 0.46;
+    main.scrollTop = position % (348 * 35);
+    if (word <= (now - start) / 110) {
+      reply.append(words[word++ % words.length] + " ");
+      if (reply.childNodes.length > 80) reply.firstChild.remove();
+      reply.scrollTop = reply.scrollHeight;
+    }
+    count++;
+    frame = frame % 65535 + 1;
+    paint();
+  }
+  requestAnimationFrame(tick);
+</script>
+</html>

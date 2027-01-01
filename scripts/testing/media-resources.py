@@ -1,13 +1,17 @@
 """Join same-host media-load events to sample-cgroups.py samples by UTC time.
 
 python3 scripts/testing/media-resources.py sample.jsonl test-results/rtc{1,2,3}
-Use --viewer receiver.jsonl to separate a receiver on the same host.
+The host log can include a viewer group. Otherwise use --viewer receiver.jsonl
+to separate a receiver on the same host.
+Pass /dev/null as samples if host measurements are unavailable or would
+require joining unsynchronised clocks. Per-slot statistics still work.
 Only intervals wholly within a measurement phase are counted. The "all"
 block also includes navigation between phases but excludes login/reconnect.
 """
 import argparse
 import json
 import statistics
+from collections import Counter
 from bisect import bisect_left, bisect_right
 from datetime import datetime
 from pathlib import Path
@@ -39,7 +43,7 @@ def stats(values):
         low = int(i)
         return round(values[low]+(values[min(low+1, len(values)-1)]-values[low])*(i-low), 3)
 
-    return dict(n=len(values), mean=average(values), p50=percentile(.5),
+    return dict(n=len(values), mean=average(values), min=round(values[0], 3), p50=percentile(.5),
                 p95=percentile(.95), p99=percentile(.99), max=round(max(values), 3))
 
 
@@ -55,10 +59,15 @@ def series(path):
 
 def report(folder, host, viewer):
     summary = json.loads((folder/"summary.json").read_text())
-    rows = [r for r in read_lines(folder/"events.jsonl") if r["event"] == "sample"]
+    events = list(read_lines(folder/"events.jsonl"))
+    rows = [r for r in events if r["event"] == "sample"]
+    windows = list(read_lines(folder/"windows.jsonl")) if (folder/"windows.jsonl").exists() else []
+    senders = list(read_lines(folder/"senders.jsonl")) if (folder/"senders.jsonl").exists() else []
+    result = dict(status=summary["status"], failed=summary.get("failed"), wallMs=summary["workloadWallMs"],
+                  reconnectMs=summary["reconnectMs"],
+                  recoveries=[e for e in events if e["event"] == "outage_recovered"])
     if not rows:
-        return {"status": summary["status"], "samples": 0}
-    slots = {"browser-"+str(r["slot"].split("-")[-1]) for r in rows}
+        return {**result, "samples": 0}
 
     def start(r):
         return timestamp(r["started"])
@@ -67,6 +76,7 @@ def report(folder, host, viewer):
         return start(r) + r["elapsedMs"] / 1000
 
     def describe(selected, whole=False):
+        slots = {"browser-"+r["slot"].split("-")[-1] for r in selected}
         first = min(map(start, selected))
         last = max(map(end, selected))
         intervals = [(first, last)] if whole else []
@@ -77,7 +87,9 @@ def report(folder, host, viewer):
         raw = [s for s in host(intervals) if slots <= s["groups"].keys()]
         groups = [s["groups"] for s in raw]
         agents = [g[k] for g in groups for k in slots]
-        receiver = [g for s in viewer(intervals) for g in s["groups"].values()]
+        receiver = [s["groups"]["viewer"] for s in viewer(intervals) if "viewer" in s["groups"]]
+        if not receiver:
+            receiver = [g["viewer"] for g in groups if "viewer" in g]
         periods = sum(a["periods"] for a in agents)
 
         def metric(name):
@@ -115,15 +127,70 @@ def report(folder, host, viewer):
             encodersPerSlotMax=peak("encoders"), zombieMax=peak("zombies"), oomMax=peak("oom"),
         )
 
-    result = dict(status=summary["status"], wallMs=summary["workloadWallMs"],
-                  reconnectMs=summary["reconnectMs"], all=describe(rows, True))
+    def per_slot(selected):
+        keys = {(r["slot"], r["seq"]) for r in selected}
+        seconds = [s for s in windows if (s["slot"], s["seq"]) in keys]
+        snapshots = [s for s in senders if (s["slot"], s["seq"]) in keys]
+        encoders = [s["encoder"] for s in snapshots if "encoder" in s]
+
+        def intervals(key):
+            return stats(s.get(key) for s in seconds)
+
+        def total(key):
+            values = [r[key] for r in selected if r.get(key) is not None]
+            return round(sum(values), 3) if values else None
+
+        def shares(counter):
+            count = sum(counter.values())
+            return {k: round(v*100/count, 2) for k, v in counter.items()} if count else None
+
+        size_ms = Counter()
+        for r in selected:
+            size_ms.update(r.get("sizeMs", {}))
+        if not size_ms:  # Older logs support only point samples, once per second.
+            size_ms.update(f'{s["width"]}x{s["height"]}' for s in seconds if s.get("width"))
+        sizes = shares(size_ms)
+        levels = shares(Counter(str(s["level"]) for s in snapshots if s.get("level") is not None))
+        encoder_stats = {name: stats(v.get(name) for v in encoders)
+                         for name in sorted({k for v in encoders for k in v} - {"transition", "level"})}
+        return dict(
+            **describe(selected), seconds=len(seconds), sizePct=sizes, sampledLevelPct=levels,
+            uniqueFps=intervals("unique"), sourceFps=intervals("sourceFps"),
+            worstWindows=[dict(seq=s["seq"], second=s["second"], unique=s["unique"])
+                          for s in sorted((s for s in seconds if s.get("unique") is not None),
+                                          key=lambda s: s["unique"])[:3]],
+            encoder=encoder_stats or None, transitions=dict(Counter(v["transition"] for v in encoders
+                                                                     if v.get("transition"))),
+            serverBufferedBytes=stats(s.get("bufferedBytes") for s in snapshots),
+            handlingMs=stats(v for s in seconds for v in s.get("handlingMs", [])),
+            sendToDisplayMs=stats(v for s in seconds for v in s.get("sendMs", [])),
+            controlRttMs=intervals("controlRttMs"), iceRttMs=intervals("iceRttMs"),
+            pausesOver500Ms=total("pausesOver500Ms"), unreadableMarkers=total("unreadableMarkers"),
+            maxMotionGapMs=max((r["maxMotionGapMs"] for r in selected
+                                if r.get("maxMotionGapMs") is not None), default=None),
+            jpegMs=total("jpegMs"), nack=total("nack"), pli=total("pli"), packets=total("packets"),
+            retries=total("retries"), restarts=total("restarts"),
+            fallbackReasons=dict(Counter(reason for r in selected for reason in r.get("fallbackReasons", []))),
+            ice=sorted({"/".join(str(r.get(k) or "-") for k in
+                                 ("localIce", "remoteIce", "protocol", "relayProtocol")) for r in selected}),
+        )
+
+    result["all"] = describe(rows, True)
     for phase in sorted({r["phase"] for r in rows}):
         result[phase] = describe([r for r in rows if r["phase"] == phase])
+    result["bySlot"] = {}
+    for slot in sorted({r["slot"] for r in rows}):
+        slot_rows = [r for r in rows if r["slot"] == slot]
+        result["bySlot"][slot] = {
+            mode: per_slot([r for r in slot_rows if r["mode"] == mode])
+            for mode in sorted({r["mode"] for r in slot_rows})
+        }
     if result["wallMs"] >= 3600000:
         for label, origin in [("first10m", min(map(start, rows))),
                               ("last10m", max(map(end, rows))-600)]:
             part = [r for r in rows if origin <= start(r) <= origin+600]
-            result[label] = describe(part)
+            if part:
+                result[label] = describe(part)
     return result
 
 

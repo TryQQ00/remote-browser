@@ -2,9 +2,14 @@
 # Run only against the dedicated render-media-stack.mjs project and its
 # isolated receiver container. The host interfaces and SSH are never shaped.
 set -euo pipefail
-viewer=rb-v2-viewer
-app=rb-media-test-app-1
-test "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$app")" = rb-media-test
+project=${MEDIA_PROJECT:-rb-media-test}
+case "$project" in
+  rb-media-test) viewer=rb-v2-viewer ;;
+  rb-astra) viewer=rb-astra-viewer ;;
+  *) exit 2 ;;
+esac
+app=$project-app-1
+test "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$app")" = "$project"
 pid_for() {
   local pid
   pid=$(docker inspect -f '{{.State.Pid}}' "$1")
@@ -12,7 +17,7 @@ pid_for() {
   test "$(readlink "/proc/$pid/ns/net")" != "$(readlink /proc/1/ns/net)"
   echo "$pid"
 }
-edge_ip(){ docker inspect -f '{{(index .NetworkSettings.Networks "rb-media-test_edge").IPAddress}}' "$1"; }
+edge_ip(){ docker inspect -f '{{(index .NetworkSettings.Networks "'${project}'_edge").IPAddress}}' "$1"; }
 vp=$(pid_for "$viewer")
 ap=$(pid_for "$app")
 vi=$(edge_ip "$viewer")
@@ -34,17 +39,21 @@ clean() {
 trap clean EXIT
 if [[ ${1:-} == outage ]]; then
   for scenario in restart fallback; do
+    count=1
+    [[ $scenario == fallback ]] && count=2
+    name=${PREFIX:-}outage-$scenario
     log=$(mktemp)
-    docker exec -e LOAD_USERS=1 -e LOAD_PHASE_SECONDS=3 -e LOAD_OUT="test-results/outage-$scenario" \
-      -e LOAD_DEBUG=1 -e LOAD_PHASES=read -e LOAD_OUTAGE="$scenario" -e LOAD_RECONNECT=0 \
+    docker exec -e LOAD_USERS=1 -e LOAD_PHASE_SECONDS=3 -e LOAD_OUT="test-results/$name" \
+      -e LOAD_DEVICE=hd -e LOAD_OUTAGE_COUNT="$count" -e LOAD_OUTAGE_CLOCK=1 -e LOAD_DEBUG=1 -e LOAD_PHASES=chat -e LOAD_OUTAGE="$scenario" -e LOAD_RECONNECT=0 \
       "$viewer" node scripts/testing/viewer.mjs >"$log" 2>&1 &
     job=$!
-    for _ in {1..600}; do
-      if grep -q '"event":"outage_ready"' "$log"; then break; fi
+    for ((attempt=1; attempt<=count; attempt++)); do
+    for _ in {1..700}; do
+      if [[ $(grep -c '"event":"outage_ready"' "$log") -ge $attempt ]]; then break; fi
       kill -0 "$job" 2>/dev/null || break
       sleep 0.1
     done
-    grep -q '"event":"outage_ready"' "$log" || { tail -3 "$log"; exit 1; }
+    [[ $(grep -c '"event":"outage_ready"' "$log") -ge $attempt ]] || { tail -3 "$log"; exit 1; }
     test "$(pid_for "$app")" == "$ap"
     # Only the test bridge's video datagrams are lost. Keep control TCP
     # working so the client can signal a single ICE restart and fallback.
@@ -55,15 +64,20 @@ if [[ ${1:-} == outage ]]; then
       match ip protocol 17 0xff match ip dst "$vi"/32 flowid 1:3
     if [[ $scenario == restart ]]; then sleep 5.5; else sleep 15; fi
     clean
-    wait "$job" || echo "$scenario check failed"
+    mark=restored
+    if (( attempt > 1 )); then mark=restored$attempt; fi
+    date +%s%3N >"results/$name/$mark.tmp"
+    mv "results/$name/$mark.tmp" "results/$name/$mark"
+    done
+    wait "$job" || { tail -3 "$log"; exit 1; }
     grep -E '"event":"(outage_recovered|failure)"' "$log" || true
     unlink "$log"
   done
   exit
 fi
-for spec in 30:0 80:0 150:0 30:0.5 30:1 30:3 30:limited; do
+for spec in ${SPECS:-30:0 80:0 150:0 30:0.5 30:1 30:3 30:limited}; do
   delay=$((${spec%:*}/2))
-  name=net-${spec/:/-}
+  name=${PREFIX:-}net-${spec/:/-}
   condition=${spec#*:}
   shape "$vp" "$vd" delay "${delay}ms"
   if [[ $condition == limited ]]; then
@@ -72,7 +86,7 @@ for spec in 30:0 80:0 150:0 30:0.5 30:1 30:3 30:limited; do
     shape "$ap" "$ad" delay "${delay}ms" loss "${condition}%"
   fi
   echo "$name"
-  docker exec -e LOAD_USERS=1 -e LOAD_PHASE_SECONDS=20 -e LOAD_OUT="test-results/$name" \
-    -e LOAD_PHASES=animated -e LOAD_RECONNECT=0 "$viewer" node scripts/testing/viewer.mjs || echo "$name failed"
+  docker exec -e LOAD_USERS="${LOAD_USERS:-1}" -e LOAD_PHASE_SECONDS="${LOAD_PHASE_SECONDS:-20}" -e LOAD_DEVICE=hd -e LOAD_ICE=direct -e LOAD_OUT="test-results/$name" \
+    -e LOAD_PHASES="${LOAD_PHASES:-animated}" -e LOAD_RECONNECT=0 "$viewer" node scripts/testing/viewer.mjs || echo "$name failed"
   clean
 done
