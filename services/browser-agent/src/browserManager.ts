@@ -1393,18 +1393,23 @@ export class BrowserManager {
       await this.stopScreencastInternal(previousTab);
     }
     this.logger.debug("tab_activate_screencast_stopped");
-    this.activeTabId = tab.id;
-    for (const candidate of this.tabs.values()) {
-      candidate.active = candidate.id === tab.id;
-    }
+    // The XID is shared by Chrome tabs. Until Chrome confirms the
+    // activation there is no safe target, including for a concurrent retry.
+    this.activeTabId = null;
+    if (previousTab) previousTab.active = false;
     try {
       await tab.page.bringToFront();
       this.logger.debug("tab_activate_front");
       await this.applyViewportToTabInternal(tab);
       this.logger.debug("tab_activate_viewport");
     } catch {
-      // A tab may be closing.
+      this.emitTabs();
+      this.logger.warn("tab_activation_failed");
+      return;
     }
+    if (tab.removed || tab.page.isClosed()) return;
+    this.activeTabId = tab.id;
+    tab.active = true;
     this.emitTabs();
     this.schedulePersistTabs();
     this.lastFocusEmitted = null;
@@ -1513,10 +1518,13 @@ export class BrowserManager {
     if (session.video) {
       // Keep the last JPEG on the client, but never sample the transient
       // desktop geometry while measureWindow clears device metrics.
+      const { video, generation } = session;
+      const valid = () => this.client === session && session.ready && !session.hidden &&
+        session.video === video && session.generation === generation && this.activeTabInternal() === tab;
       if (session.recovering && tab.screencastActive) await this.stopScreencastInternal(tab);
-      if (this.client !== session || !session.video) return;
-      await session.video.show(tab.cdp, this.externalChrome?.process.pid, this.viewport, session.quality);
-      if (this.client !== session || !session.recovering || session.hidden || tab.removed) return;
+      if (!valid()) return;
+      await video.show(tab.cdp, this.externalChrome?.process.pid, this.viewport, session.quality);
+      if (!valid() || !session.recovering) return;
     }
     if (tab.screencastActive) return;
     this.clearPendingScreencastFrame();

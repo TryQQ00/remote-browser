@@ -49,3 +49,28 @@ test("only adjacent pending resizes may coalesce", async () => {
   await session.queue;
   assert.deepEqual(calls,[420,"mouse",800]);
 });
+
+test("failed Chrome activation leaves no capturable tab in the shared X11 window", async () => {
+  const {agent,session,b} = fixture();
+  delete agent.activateTabInternal;
+  agent.logger.warn=()=>{};
+  agent.emitTabs=()=>{};
+  let pauses=0, shows=0;
+  session.video={pause(){pauses++},show(){shows++}};
+  b.page={bringToFront:async()=>{throw Error("closed");}};
+  await agent.activateTabInternal("b");
+  assert.equal(agent.activeTabInternal(),null);
+  assert.equal(pauses,1);
+  assert.equal(shows,0);
+});
+
+test("hidden during JPEG teardown prevents an obsolete show", async () => {
+  const {agent,session,a} = fixture();
+  let shows=0;
+  session.video={show(){shows++}};
+  session.recovering=true;
+  a.screencastActive=true;
+  agent.stopScreencastInternal=async()=>{session.hidden=true;};
+  await agent.startScreencastInternal(a);
+  assert.equal(shows,0);
+});
