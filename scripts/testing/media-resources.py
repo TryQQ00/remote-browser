@@ -64,6 +64,7 @@ def report(folder, host, viewer):
     windows = list(read_lines(folder/"windows.jsonl")) if (folder/"windows.jsonl").exists() else []
     senders = list(read_lines(folder/"senders.jsonl")) if (folder/"senders.jsonl").exists() else []
     result = dict(status=summary["status"], failed=summary.get("failed"), wallMs=summary["workloadWallMs"],
+                  continuity=summary.get("continuity"),
                   reconnectMs=summary["reconnectMs"],
                   recoveries=[e for e in events if e["event"] == "outage_recovered"])
     if not rows:
@@ -172,6 +173,9 @@ def report(folder, host, viewer):
                                 if r.get("maxMotionGapMs") is not None), default=None),
             jpegMs=total("jpegMs"), nack=total("nack"), pli=total("pli"), packets=total("packets"),
             retries=total("retries"), restarts=total("restarts"),
+            clicks=total("clicks"), duplicateClicks=total("duplicateClicks"), duplicateKeys=total("duplicateKeys"),
+            missingKeys=total("missingKeys"), unexpectedKeys=total("unexpectedKeys"),
+            unsealed=sum(r.get("sealed") is False for r in selected),
             fallbackReasons=dict(Counter(reason for r in selected for reason in r.get("fallbackReasons", []))),
             ice=sorted({"/".join(str(r.get(k) or "-") for k in
                                  ("localIce", "remoteIce", "protocol", "relayProtocol")) for r in selected}),

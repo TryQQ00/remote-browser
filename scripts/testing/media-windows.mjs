@@ -2,6 +2,19 @@
 // RTP deltas include the actual interval between reports and never span peers.
 const round = x => Number.isFinite(x) ? +x.toFixed(3) : null;
 
+// A rotating alphabet never has identical adjacent keys. Count repeated
+// commits independently from length, which can hide a lost key plus a repeat.
+export function auditCounts(actions, progress, audit, sealed) {
+  if (!sealed || !audit) return { sealed: false, inputMismatch: true };
+  return {
+    sealed: true, clicks: audit.clicks, duplicateClicks: Math.max(0, audit.clicks - 1),
+    duplicateKeys: audit.duplicates, unexpectedKeys: audit.wrong, committedLength: audit.length,
+    missingKeys: Math.max(0, actions - progress),
+    inputMismatch: audit.clicks !== 1 || audit.duplicates > 0 || audit.wrong > 0 ||
+      progress !== actions || audit.length !== actions,
+  };
+}
+
 export function mediaWindows({ before, after, samples, draws, mode, phaseMs, probes, pings }) {
   const count = Math.floor(Math.min(phaseMs, after.t - before.t) / 1000);
   const windows = Array.from({ length: count }, (_, i) => ({
@@ -66,7 +79,8 @@ export function mediaWindows({ before, after, samples, draws, mode, phaseMs, pro
     const perFrame = (duration, count) => delta(count) > 0 && delta(duration) !== null
       ? round(1000 * delta(duration) / delta(count)) : null;
     Object.assign(win, {
-      transport: current.transport, rtpIntervalMs: round(dt),
+      transport: current.transport, rtpIntervalMs: round(dt), peerChanged: prev.peerId !== current.peerId,
+      localIce: current.localType, remoteIce: current.remoteType, relayProtocol: current.relayProtocol,
       width: win.width ?? current.width, height: win.height ?? current.height,
       iceRttMs: round(current.roundTripTime * 1000), jitterMs: round(current.jitter * 1000),
       packets: delta("packetsReceived"), lost: delta("packetsLost"), nack: delta("nackCount"), pli: delta("pliCount"),

@@ -13,6 +13,8 @@
  * with source frame numbers. LOAD_ICE=relay LOAD_RELAY=udp|tcp checks TURN.
  * LOAD_LOOPBACK_TURN_PORT=<local TCP forward> requires relay/tcp and a local
  * receiver. LOAD_CHAT_FPS=30 is an optional lighter source, a separate test.
+ * LOAD_SOAK=1 keeps measuring through media degradation on the same socket.
+ * Use LOAD_PHASES=chat,typing,chat,reply,read LOAD_DURATION_SECONDS=3600.
  * LOAD_SCREENSHOTS=1 captures fixture content only. No raw socket logs,
  * Playwright traces, storage state, URLs, credentials or page titles are saved.
  */
@@ -22,7 +24,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { chromium, request } from "playwright";
 import { DEFAULTS, PALETTE, PAGE_TITLES } from "./latency/constants.mjs";
 import { checkGeometry } from "./check-geometry.mjs";
-import { mediaWindows } from "./media-windows.mjs";
+import { mediaWindows, auditCounts } from "./media-windows.mjs";
 
 const env = process.env;
 const base = env.E2E_BASE_URL ?? DEFAULTS.baseUrl;
@@ -42,6 +44,7 @@ const chatFps = Number(env.LOAD_CHAT_FPS || 0);
 const channel = env.E2E_BROWSER_CHANNEL || env.CHROME_CHANNEL;
 const screenshots = env.LOAD_SCREENSHOTS === "1";
 const outage = env.LOAD_OUTAGE;
+const soak = env.LOAD_SOAK === "1";
 const timedOutage = env.LOAD_OUTAGE_CLOCK === "1";
 const outageCount = Number(env.LOAD_OUTAGE_COUNT || 1);
 const probeGap = Number(env.LOAD_PROBE_MS ?? DEFAULTS.probeIntervalMs);
@@ -93,6 +96,7 @@ function validate() {
   if (loopbackPort !== undefined) check(ice === "relay" && relayProtocol === "tcp" && !env.LOAD_EDGE &&
     /^[1-9]\d{0,4}$/.test(loopbackPort) && Number(loopbackPort) <= 65535, "invalid_loopback_turn");
   check([0, 30].includes(chatFps), "invalid_chat_fps");
+  if (soak) check(!outage && rtc && device !== "phone", "invalid_soak_settings");
   if (outage) check(env.LOAD_EDGE && rtc && count === 1 && ["restart", "fallback"].includes(outage),
     "isolated_receiver_required");
   if (timedOutage || outageCount !== 1) check(outage && timedOutage && [1, 2].includes(outageCount) &&
@@ -135,7 +139,30 @@ function observe() {
     ready: 0, jpeg: 0, fallback: 0, configured: 0, restarts: 0, current: "", progress: 0, viewport: null,
     timeline: [],
   };
-  const record = (event, data = {}) => state.timeline.push({ t: performance.now(), event, ...data });
+  let incident;
+  const record = (event, data = {}) => {
+    const t = performance.now();
+    state.timeline.push({ t, event, ...data });
+    if (!incident && ["rtc.restart", "rtc.fallback", "ws.close"].includes(event)) {
+      incident = { t, event: "degradation", trigger: event, reason: data.reason };
+      state.timeline.push(incident);
+    }
+  };
+  state.presented = (transport, t) => {
+    if (!incident) return;
+    incident.firstDisplayMs ??= t - incident.t;
+    if (transport === "websocket") incident.firstJpegMs ??= t - incident.t;
+    else {
+      incident.webrtcMs = t - incident.t;
+      incident = null;
+    }
+  };
+  state.confirmed = (transport, t, keyAt) => {
+    const last = state.timeline.findLast(e => e.event === "degradation");
+    if (!last || keyAt < last.t) return;
+    last.firstConfirmedMs ??= t - last.t;
+    if (transport === "webrtc") last.confirmedWebrtcMs ??= t - last.t;
+  };
   const signal = (msg, direction) => {
     if (!/^rtc\.(config|offer|answer|restart|retry|fallback|playing)$/.test(msg?.type)) return;
     const reason = /^[a-z_]{1,48}$/.test(msg.reason) ? msg.reason : undefined;
@@ -183,14 +210,19 @@ function observe() {
         state.current = "";
         state.progress = 0;
         if (!tab?.url?.startsWith("http://page.test/")) return;
-        const match = /^(rb-workload-(?:read|typing|scroll|reply|chat)-[123]-\d+)-(\d+)$/.exec(tab.title);
+        const match = /^(rb-workload-(?:read|typing|scroll|reply|chat)-[123]-\d+)-(\d+)(?:-(\d+)-(\d+)-(\d+)-(\d+)-([01]))?$/.exec(tab.title);
+        state.audit = match?.[3] === undefined ? null : {
+          clicks: +match[3], duplicates: +match[4], wrong: +match[5], length: +match[6], sealed: +match[7],
+        };
         if (match) { state.current = match[1]; state.progress = Number(match[2]); }
         if (/^rb-latency-(?:anim|static)$/.test(tab.title)) state.current = tab.title;
       });
     }
   };
   state.marker = rgb => {
-    const rtc = document.querySelector(".browser-screen")?.dataset.transport === "webrtc";
+    const screen = document.querySelector(".browser-screen")?.dataset;
+    if (document.hidden || screen?.state !== "playing") return false;
+    const rtc = screen.transport === "webrtc";
     const source = document.querySelector(rtc ? "video.browser-video" : "canvas.browser-canvas");
     const w = rtc ? source?.videoWidth : source?.width;
     const h = rtc ? source?.videoHeight : source?.height;
@@ -276,23 +308,35 @@ async function createWorker(browser, admin, adminCsrf, users, id) {
 
 async function online(worker, previousReady = 0) {
   const { page } = worker;
-  await page.waitForFunction(({ previousReady, transport }) => {
+  await page.waitForFunction(({ previousReady, transport, soak }) => {
     const screen = document.querySelector(".browser-screen")?.dataset;
     return window.__rbLoad.ready > previousReady && screen?.state === "playing" &&
-      screen.transport === transport && document.querySelector(".conn-pill.connected") !== null;
-  }, { previousReady, transport }, { timeout: 60_000, polling: 50 });
+      (soak || screen.transport === transport) && document.querySelector(".conn-pill.connected") !== null;
+  }, { previousReady, transport, soak }, { timeout: 60_000, polling: 50 });
   // The first presentation and the first populated inbound-rtp report
   // need not be delivered in the same task. Count the wait as reconnect time.
-  if (rtc) await page.waitForFunction(async () => {
+  if (rtc && !soak) await page.waitForFunction(async () => {
     const r = await window.__rbLatency.mediaSample();
     return r.framesDecoded > 0 && r.codec === "video/H264";
   }, null, { timeout: 5_000, polling: 50 });
   const sample = await page.evaluate(() => window.__rbLatency.mediaSample());
   if (env.LOAD_DEBUG === "1") emit("path", { local: sample.localType, remote: sample.remoteType,
     protocol: sample.relayProtocol, policy: sample.icePolicy });
-  checkMedia(sample);
+  inspectMedia(worker, sample, "online");
 }
 
+function inspectMedia(w, sample, point) {
+  if (!soak) return checkMedia(sample);
+  try {
+    checkMedia(sample);
+    w.rtcVerified = true;
+  } catch (error) {
+    const reason = error.safeCode || "unavailable";
+    if (sample.transport === "webrtc" && sample.localType && sample.remoteType &&
+        reason !== "missing_h264_decode") w.routeMismatch = true;
+    emit("media_degraded", { worker: w.id, slot: w.slot, point, reason, transport: sample.transport });
+  }
+}
 function checkMedia(sample) {
   check(sample.transport === transport, "unexpected_transport");
   if (!rtc) return;
@@ -417,19 +461,22 @@ async function stopAndCaptureChat() {
 async function navigate(w, mode, seq, browser) {
   const { page, id } = w;
   w.mode = mode;
+  w.audit = soak && (mode === "chat" || mode === "typing");
   w.probe = mode === "animated" || mode === "static";
   const title = w.title = w.probe ? PAGE_TITLES[mode] : ["rb-workload", mode, id, seq].join("-");
   const fixture = w.probe ? "latency.html?anim=" + (mode === "animated" ? 1 : 0)
-    : mode === "chat" ? "chat.html?mode=chat&fps=" + chatFps : "workload.html?mode=" + mode;
+    : mode === "chat" || w.audit ? "chat.html?mode=" + mode + "&fps=" + chatFps + "&audit=" + Number(w.audit)
+    : "workload.html?mode=" + mode;
   const url = "http://page.test/" + fixture + "&worker=" + id + "&seq=" + seq;
   const address = page.locator('input[aria-label="Адрес сайта"]');
   await address.click();
   await address.fill(url);
   await sleep(120);
-  await page.evaluate(mode => {
-    window.__rbLatency.resetScenario(mode);
+  await page.evaluate(({ mode, stamp }) => {
+    window.__rbLatency.resetScenario(mode, stamp);
     window.__rbLoad.current = "";
-  }, mode);
+    window.__rbLoad.audit = null;
+  }, { mode: w.audit ? "chat" : mode, stamp: w.audit ? (seq + id * 71) & 255 : 0 });
   await address.press("Enter");
   await page.waitForFunction(title => window.__rbLoad?.current === title, title, { polling: 50 });
   if (w.probe) {
@@ -439,6 +486,21 @@ async function navigate(w, mode, seq, browser) {
     return;
   }
   await verifyFixture(w);
+  if (w.audit) {
+    await page.waitForFunction(() => window.__rbLatency.snapshot().marker?.action === 0 &&
+      window.__rbLoad.audit?.clicks === 0);
+    const point = await page.evaluate(() => {
+      const area = document.querySelector(".browser-screen").getBoundingClientRect();
+      const { width, height } = window.__rbLoad.viewport;
+      const scale = Math.min(area.width / width, area.height / height);
+      return { x: area.x + area.width / 2, y: area.y + area.height / 2 + .4 * height * scale };
+    });
+    await page.mouse.click(point.x, point.y);
+    await page.locator(".key-capture").focus();
+    await page.waitForFunction(() => window.__rbLatency.snapshot().marker?.action === 7 &&
+      window.__rbLoad.audit?.clicks > 0, null, { timeout: 45_000 });
+    return;
+  }
   if (mode === "chat") {
     await page.locator(".key-capture").focus();
     await page.waitForFunction(() => {
@@ -476,7 +538,7 @@ async function navigate(w, mode, seq, browser) {
 
 async function workload(w, deadline) {
   const { page, mode } = w;
-  const probe = (w.probe || mode === "chat") && device !== "phone";
+  const probe = (w.probe || mode === "chat" || w.audit) && device !== "phone";
   const alphabet = "test note number " + w.id + " ";
   let actions = 0;
   if (!probe && mode !== "typing" && mode !== "scroll") {
@@ -499,7 +561,7 @@ async function workload(w, deadline) {
         if (error.name !== "TimeoutError") throw error;
         await page.evaluate(id => window.__rbLatency.failProbe(id, "timeout"), id);
       }
-      interval = probeGap;
+      interval = mode === "typing" ? 140 : probeGap;
     } else if (mode === "typing") {
       const key = alphabet[actions % alphabet.length];
       await page.keyboard.press(key === " " ? "Space" : key);
@@ -517,7 +579,7 @@ async function workload(w, deadline) {
 async function measure(w, phase, seq, deadline) {
   const { page, id, mode } = w;
   const before = await page.evaluate(() => window.__rbLatency.mediaSample());
-  checkMedia(before);
+  inspectMedia(w, before, "start");
   const started = timestamp();
   const [actions, telemetry] = await Promise.all([
     workload(w, deadline),
@@ -576,9 +638,35 @@ async function measure(w, phase, seq, deadline) {
       worker: id, slot: w.slot, seq, phase, mode, ...window,
     }) + "\n");
   }
-  checkMedia(after);
+  inspectMedia(w, after, "end");
+  if (soak) {
+    for (const [i, sample] of telemetry.samples.entries()) {
+      if (sample.transport === "webrtc" && sample.localType && sample.remoteType) {
+        inspectMedia(w, sample, seq + "/" + (i + 1));
+      }
+    }
+  }
+  let audit;
+  if (w.audit) {
+    // One non-printing terminator, on the same ordered control stream. The
+    // page freezes its strip and publishes final counts. Never replay a key.
+    await page.keyboard.press("z");
+    const sealed = await page.waitForFunction(title => {
+      const state = window.__rbLoad;
+      return state.current === title && state.audit?.sealed === 1 &&
+        window.__rbLatency.snapshot().marker?.frame === 0;
+    }, w.title, { timeout: 45_000, polling: 75 }).then(() => true).catch(error => {
+      if (error.name !== "TimeoutError") throw error;
+      return false;
+    });
+    const end = await page.evaluate(() => ({
+      audit: window.__rbLoad.audit, progress: window.__rbLoad.progress,
+    }));
+    data.progress = end.progress;
+    audit = auditCounts(actions, end.progress, end.audit, sealed);
+  }
   if (!w.probe) await verifyFixture(w);
-  if (mode === "typing" || mode === "scroll" || mode === "reply" || mode === "chat") {
+  if (!w.audit && (mode === "typing" || mode === "scroll" || mode === "reply" || mode === "chat")) {
     // Tab metadata is polled by Browser Agent every second. Exclude this
     // post-measurement wait from active FPS and throughput.
     await page.waitForFunction(({ target, title }) => {
@@ -606,8 +694,9 @@ async function measure(w, phase, seq, deadline) {
   }
   const row = {
     started, seq, phase, mode, worker: id, slot: w.slot, transport, quality, device,
-    elapsedMs: round(elapsed), codec: after.codec || "JPEG",
-    logical: data.viewport, width: rtc ? after.width : data.width, height: rtc ? after.height : data.height,
+    elapsedMs: round(elapsed), codec: after.codec || (after.transport === "websocket" ? "JPEG" : "unknown"),
+    observedTransport: after.transport, peerChanged: before.peerId !== after.peerId,
+    logical: data.viewport, width: after.width ?? data.width ?? null, height: after.height ?? data.height ?? null,
     localIce: after.localType, remoteIce: after.remoteType, relayProtocol: after.relayProtocol,
     protocol: after.protocol, icePolicy: after.icePolicy,
     rttMs: round(after.roundTripTime * 1000), jitterMs: round(after.jitter * 1000),
@@ -629,12 +718,20 @@ async function measure(w, phase, seq, deadline) {
     deliveredFps: received === null ? null : round(received * 1000 / elapsed),
     fps: round(data.nDraws * 1000 / elapsed),
     mbit: bytes === null ? null : round(bytes * .008 / elapsed),
-    actions, progress: data.progress, probeFailures: data.failures,
+    actions, progress: data.progress, probeFailures: data.failures, ...audit,
     inputToDisplayMs: distribution(inputMs), localHandlingMs: distribution(handlingMs),
     sendToDisplayMs: distribution(sendMs),
   };
   rows.push({ ...row, probes: inputMs });
   emit("sample", { ...row, probes: inputMs.map(round) });
+  if (soak) {
+    if (audit && !audit.sealed) throw safeError("input_barrier_unverified");
+    if (data.jpegCount || row.peerChanged || row.restarts || row.retries || row.fallbackReasons.length) {
+      emit("media_degraded", { worker: id, slot: w.slot, seq, reason: "media_transition",
+        jpegMs: row.jpegMs, peerChanged: row.peerChanged, fallbackReasons: row.fallbackReasons });
+    }
+    return;
+  }
   check(!rtc || (!data.jpegTotal && !data.fallback), "unexpected_jpeg_or_fallback");
   check(!forceFallback || (data.configured && data.jpegTotal), "fallback_not_exercised");
   check(!rtc || (bytes !== null && bytes >= 0 && received >= 0), "rtc_counter_reset");
@@ -652,7 +749,11 @@ function summarize(selected) {
     jpegFrames: total("jpegFrames"), dropped: total("dropped"), freezes: total("freezes"),
     lostPackets: total("lostPackets"), bufferedMaxBytes: samples("bufferedMaxBytes").max,
     maxDrawGapMs: samples("maxDrawGapMs").max,
-    inputMismatches: selected.filter(r => ["typing","chat"].includes(r.mode) && r.progress !== r.actions).length,
+    inputMismatches: selected.filter(r => ["typing","chat"].includes(r.mode) &&
+      (r.progress !== r.actions || r.inputMismatch)).length,
+    auditedActions: selected.filter(r => r.sealed).reduce((n, r) => n + r.actions, 0),
+    duplicateKeys: total("duplicateKeys"), duplicateClicks: total("duplicateClicks"),
+    unexpectedKeys: total("unexpectedKeys"), clicks: total("clicks"), missingKeys: total("missingKeys"),
     inactive: selected.filter(r => (["typing","scroll","reply","animated"].includes(r.mode) && !r.drawn)
       || (["scroll","reply"].includes(r.mode) && !r.progress) || (r.mode === "chat" && !r.uniqueFrames)).length,
   };
@@ -793,7 +894,7 @@ async function main() {
   writeFileSync(path.join(out, "windows.jsonl"), "");
   writeFileSync(path.join(out, "senders.jsonl"), "");
   const settings = { users: count, transport, forceFallback, ice, relayProtocol, loopbackTurn: !!loopbackPort,
-    chatFps, quality, device, phases,
+    chatFps, quality, device, phases, soak,
     phaseMs, durationMs, probeGap, screenshots, outage, timedOutage, outageCount, mobileEmulation: device === "phone" };
   emit("start", settings);
   let browser, admin, adminCsrf, start, end, failed;
@@ -830,7 +931,7 @@ async function main() {
       await Promise.all([observeSenders(admin, phase, seq, now, initial),
         ...workers.map(w => measure(w, phase, seq, now + phaseMs))]);
       end = Date.now();
-      if (screenshots && phase === "chat" && !outage && device !== "phone" && !workers[0].chatCaptured) {
+      if (screenshots && phase === "chat" && !outage && !soak && device !== "phone" && !workers[0].chatCaptured) {
         await stopAndCaptureChat();
         workers[0].chatCaptured = true;
       }
@@ -844,7 +945,7 @@ async function main() {
       }
     }
     stage = "reconnect";
-    if (env.LOAD_RECONNECT !== "0") {
+    if (!soak && env.LOAD_RECONNECT !== "0") {
       await Promise.all(workers.map(reconnect));
       await verifyConnections(admin);
     }
@@ -855,6 +956,10 @@ async function main() {
       checkMedia(await workers[0].page.evaluate(() => window.__rbLatency.mediaSample()));
     }
     const totals = summarize(rows);
+    if (soak) {
+      check(workers.every(w => w.rtcVerified && !w.routeMismatch), "rtc_path_unverified");
+      await verifyConnections(admin);
+    }
     check(!totals.probeFailures && !totals.inputMismatches && !totals.inactive, "workload_incomplete");
     check(rows.every(r => !r.instrumentationErrors && !r.exceptions), "client_errors");
   } catch (error) {
@@ -884,7 +989,15 @@ async function main() {
   } finally {
     await Promise.all(workers.map(async w => {
       const timeline = await w.page?.evaluate(() => window.__rbLoad?.timeline).catch(() => null);
-      if (timeline) emit("timeline", { worker: w.id, slot: w.slot, timeline });
+      if (timeline) {
+        emit("timeline", { worker: w.id, slot: w.slot, timeline });
+        if (soak) {
+          w.incidents = timeline.filter(e => e.event === "degradation");
+          w.socketCloses = timeline.filter(e => e.event === "ws.close").length;
+          w.readyCount = timeline.filter(e => e.event === "ready").length;
+          if (w.readyCount !== 1 || w.socketCloses) failed ??= { stage: "soak", reason: "control_interrupted" };
+        }
+      } else if (soak) failed ??= { stage: "soak", reason: "receiver_lost" };
       await api(w.context.request, "POST", "auth/logout", undefined, w.csrf).catch(() => {
         failed ??= { stage: "cleanup", reason: "employee_logout_failed" };
       });
@@ -893,8 +1006,12 @@ async function main() {
     if (adminCsrf) await api(admin, "POST", "auth/logout", undefined, adminCsrf).catch(() => {});
     await admin?.dispose().catch(() => {});
     await browser?.close().catch(() => {});
+    const degraded = soak && (workers.some(w => w.incidents?.length) || rows.some(r => r.jpegTotal || r.peerChanged));
     const report = {
-      settings, status: failed ? "failed" : "ok", failed, started: start && new Date(start).toISOString(),
+      settings, status: failed ? "failed" : degraded ? "degraded" : "ok", failed,
+      continuity: soak ? workers.map(({ slot, readyCount, socketCloses, incidents, rtcVerified, routeMismatch }) =>
+        ({ slot, readyCount, socketCloses, incidents, rtcVerified, routeMismatch })) : undefined,
+      started: start && new Date(start).toISOString(),
       finished: timestamp(), workloadWallMs: start ? (end || Date.now()) - start : 0,
       notes: [
         "Input latency starts at client keydown capture and ends at the first matching video presentation callback or JPEG canvas draw. Send latency is also recorded separately.",
@@ -902,6 +1019,10 @@ async function main() {
         "FPS counts displayed frames. Delivered FPS and bitrate count inbound video payload, excluding transport overhead. Static scenes can be idle.",
         "Percentiles use linear interpolation. FPS and bitrate samples are per worker per phase. Mixed mode rotates roles. Phase setup is excluded from FPS.",
         "Phone mode is Chromium touch emulation. Character probes use desktop keydown and are disabled for the phone.",
+        ...(soak ? [
+          "Soak typing uses serialized visual probes on the static chat editor. Audit counts come from input events, click events and final content length.",
+          "Incident times start at the observed signal. Display means an unmasked presentation. Confirmed requires a subsequent numbered key. Missing times are unverified.",
+        ] : []),
       ],
       reconnectMs: distribution(workers.map(w => w.reconnectMs)),
       total: summarize(rows),

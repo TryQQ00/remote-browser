@@ -44,6 +44,10 @@ console.table(totals)</pre>
   const params = new URLSearchParams(location.search);
   const worker = Number(params.get("worker") || 1);
   const seq = Number(params.get("seq") || 0);
+  const audit = params.get("audit") === "1";
+  const mode = audit && params.get("mode") === "typing" ? "typing" : "chat";
+  const stamp = audit ? (seq + worker * 71) & 255 : 0;
+  let clicks = 0, duplicates = 0, wrong = 0, previousKey = "";
   const limited = params.get("fps") === "30";
   document.getElementById("worker").style.background = ["#e6194b", "#3cb44b", "#4363d8"][worker - 1];
   const main = document.querySelector("main");
@@ -61,7 +65,7 @@ console.table(totals)</pre>
   function paint() {
     const action = ((actions & 8191) << 3) | key;
     const bytes = [frame >> 8, frame & 255, action >> 8, action & 255, rate];
-    bytes.push(bytes.reduce((a, b) => a ^ b, 0xa5));
+    bytes.push(bytes.reduce((a, b) => a ^ b, 0xa5 ^ stamp));
     strip.fillStyle = "black";
     strip.fillRect(0, 0, 48, 1);
     strip.fillStyle = "white";
@@ -69,9 +73,30 @@ console.table(totals)</pre>
       for (let bit = 0; bit < 8; bit++) if (value & (128 >> bit)) strip.fillRect(i * 8 + bit, 0, 1, 1);
     });
   }
-  function report() { document.title = ["rb-workload", "chat", worker, seq, actions].join("-"); }
+  function report() {
+    const counters = audit ? [clicks, duplicates, wrong, edit.textContent.length, Number(stopped)] : [];
+    document.title = ["rb-workload", mode, worker, seq, actions, ...counters].join("-");
+  }
   report();
-  edit.focus({ preventScroll: true });
+  if (!audit) edit.focus({ preventScroll: true });
+  else {
+    // Measure actual contenteditable commits. Only counts leave the fixture.
+    edit.addEventListener("click", () => {
+      clicks++;
+      key = 7; // Reserved visual proof of the initial click at action zero.
+      paint();
+      report();
+    });
+    edit.addEventListener("input", event => {
+      if (event.data === previousKey) duplicates++;
+      previousKey = event.data;
+      key = /^[a-h]$/.test(event.data) ? event.data.charCodeAt(0) - 97 : -1;
+      if (key !== (actions + 2 * (worker - 1)) % 8) wrong++;
+      label.textContent = "№ " + ++actions;
+      paint();
+      report();
+    });
+  }
   window.addEventListener("keydown", event => {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || stopped) return;
     if (event.key === "z") {
@@ -82,7 +107,8 @@ console.table(totals)</pre>
       rate = 0;
       frame = 0;
       paint();
-    } else if (/^[a-h]$/.test(event.key)) {
+      report();
+    } else if (!audit && /^[a-h]$/.test(event.key)) {
       key = event.key.charCodeAt(0) - 97;
       label.textContent = "№ " + ++actions;
       report();
@@ -117,6 +143,9 @@ console.table(totals)</pre>
     frame = frame % 65535 + 1;
     paint();
   }
-  requestAnimationFrame(tick);
+  if (mode === "typing") {
+    frame = 1;
+    paint();
+  } else requestAnimationFrame(tick);
 </script>
 </html>

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mediaWindows } from "./media-windows.mjs";
+import { mediaWindows, auditCounts } from "./media-windows.mjs";
 
 const report = (t, frames, peerId = 1) => ({
   t, peerId, framesDecoded: frames, totalDecodeTime: frames * .004,
@@ -58,4 +58,24 @@ test("static reading carries no motion target", () => {
   assert.equal(result.pauses, null);
   assert.equal(result.maxGap, null);
   assert.equal(result.unique, null);
+});
+
+test("sealed input audit catches a dropped key plus a duplicate with unchanged length", () => {
+  const clean = { clicks: 1, duplicates: 0, wrong: 0, length: 10 };
+  assert.equal(auditCounts(10, 10, clean, true).inputMismatch, false);
+  const counts = auditCounts(10, 10, { ...clean, clicks: 2, duplicates: 1, wrong: 2 }, true);
+  assert.equal(counts.inputMismatch, true);
+  assert.equal(counts.duplicateClicks, 1);
+  assert.equal(counts.duplicateKeys, 1);
+  assert.equal(auditCounts(10, 9, clean, true).missingKeys, 1);
+  assert.equal(auditCounts(10, 10, clean, false).sealed, false);
+});
+
+test("JPEG and new RTC generation keep separate deltas and displayed frame counts", () => {
+  const result = mediaWindows({ ...phase, draws: [
+    { t: 160, frame: 2, transport: "websocket" }, { t: 1500, frame: 6, transport: "webrtc" },
+  ], samples: [{ t: 1080, transport: "websocket" }, report(2080, 3, 2)] });
+  assert.deepEqual(result.windows.map(w => w.decoded), [null, null]);
+  assert.deepEqual(result.windows.map(w => w.unique), [1, 1]);
+  assert.deepEqual(result.windows.map(w => w.jpegDraws), [1, 0]);
 });

@@ -77,8 +77,9 @@
     };
   }
 
-  function resetScenario(mode) {
+  function resetScenario(mode, stamp = 0) {
     state.chat = mode === "chat";
+    state.stamp = stamp;
     state.lastMarker = null;
     state.recording.frames.length = 0;
     state.recording.draws.length = 0;
@@ -287,14 +288,16 @@
       if (value > 80 && value < 175) return null;
       if (value >= 175) bytes[i >> 3] |= (128 >> (i % 8));
     }
-    if (bytes.reduce((a, b) => a ^ b, 0) !== 0xa5) return null;
+    if (bytes.reduce((a, b) => a ^ b, 0) !== (0xa5 ^ state.stamp)) return null;
     return { frame: bytes[0] * 256 + bytes[1], action: bytes[2] * 256 + bytes[3], sourceFps: bytes[4] };
   }
 
   function onDraw(width, height, transport, source, sample) {
-    const visible = document.querySelector(".browser-screen")?.dataset.transport;
-    if (visible && visible !== transport) return;
+    const screen = document.querySelector(".browser-screen")?.dataset;
+    if (document.hidden || (screen?.transport && screen.transport !== transport)) return;
+    if (transport === "webrtc" && screen?.state && screen.state !== "playing") return;
     const t = now();
+    window.__rbLoad?.presented?.(transport, t);
     state.counters.draws += 1;
     const draw = { t, width, height, transport };
     state.recording.draws.push(draw);
@@ -308,6 +311,7 @@
       if (probe && !probe.failed && probe.sendAt !== null && probe.domKeydownAt !== null &&
           marker.action === (((probe.sequence & 8191) << 3) | (probe.key.charCodeAt(0) - 97))) {
         probe.drawAt = t;
+        window.__rbLoad?.confirmed?.(transport, t, probe.domKeydownAt);
         probe.done = true;
         state.activeProbe = null;
       }
