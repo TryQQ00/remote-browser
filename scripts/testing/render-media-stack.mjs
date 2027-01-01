@@ -22,6 +22,7 @@ const agents = indices.map(i => {
       WEBRTC_ADAPTIVE_QUALITY: \${WEBRTC_ADAPTIVE_QUALITY:-true}
       WEBRTC_XSHM: \${WEBRTC_XSHM:-false}
       AGENT_PORT:`)
+    .replace('mem_limit: 1g', 'mem_limit: ${BROWSER_MEMORY:-1g}')
     .replace('cpus: 0.75', 'cpus: ${BROWSER_CPUS:-1.5}\n    cpu_shares: 768');
 });
 const app = source.slice(0, first)

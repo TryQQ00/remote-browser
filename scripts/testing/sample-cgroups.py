@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 prefix, duration = sys.argv[1], int(sys.argv[2])
-assert prefix in ('rb-media-test', 'remote-browser', 'rb-v2-viewer')
+assert prefix in ('rb-media-test', 'remote-browser', 'rb-v2-viewer', 'rb-astra', 'rb-astra-viewer')
 def totals():
     numbers = list(map(int, Path('/proc/stat').read_text().splitlines()[0].split()[1:9]))
     return sum(numbers), numbers[3]+numbers[4], numbers[7]
@@ -13,10 +13,10 @@ def counters(file):
     return {k:int(v) for k,v in (line.split() for line in file.read_text().splitlines())}
 
 def paths():
-    suffix = '$' if prefix == 'rb-v2-viewer' else '-'
+    suffix = '$' if prefix.endswith('-viewer') else '-'
     ids = subprocess.check_output(['docker','ps','--no-trunc','--filter','name=^/'+prefix+suffix,
         '--format','{{.Names}} {{.ID}}'],text=True)
-    return {('viewer' if name == 'rb-v2-viewer' else name[len(prefix)+1:-2]):
+    return {('viewer' if name.endswith('-viewer') else name[len(prefix)+1:].removesuffix('-1')):
             Path('/sys/fs/cgroup/system.slice/docker-'+cid+'.scope')
         for name,cid in (line.split() for line in ids.splitlines())}
 

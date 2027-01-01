@@ -19,6 +19,7 @@ const listener = net.createServer(socket => {
 listener.listen(3100, "127.0.0.1");
 await once(listener, "listening");
 const program = process.env.E2E_ISOLATED_RECEIVER === "1" ? "e2e" :
+  process.env.LOAD_LIFECYCLE ? "media-lifecycle" :
   process.env.LOAD_NAV === "1" ? "slow-navigation" : "media-load";
 const child = spawn(process.execPath, ["scripts/testing/" + program + ".mjs"], {
   stdio: "inherit", env: { ...process.env, E2E_BROWSER_CHANNEL: "chrome", LOAD_EDGE: target },

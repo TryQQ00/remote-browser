@@ -60,8 +60,12 @@ if [[ ${1:-} == outage ]]; then
     nsenter -t "$ap" -n tc qdisc replace dev "$ad" root handle 1: prio bands 3 \
       priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
     nsenter -t "$ap" -n tc qdisc add dev "$ad" parent 1:3 handle 30: netem loss 100%
-    nsenter -t "$ap" -n tc filter add dev "$ad" parent 1: protocol ip prio 1 u32 \
-      match ip protocol 17 0xff match ip dst "$vi"/32 flowid 1:3
+    # Match the sender, not the initial receiver IP: an ICE restart can
+    # select the test TURN relay, silently escaping a destination filter.
+    for port in 42001 42002 42003; do
+      nsenter -t "$ap" -n tc filter add dev "$ad" parent 1: protocol ip prio 1 u32 \
+        match ip protocol 17 0xff match ip sport "$port" 0xffff flowid 1:3
+    done
     if [[ $scenario == restart ]]; then sleep 5.5; else sleep 15; fi
     clean
     mark=restored
@@ -87,6 +91,7 @@ for spec in ${SPECS:-30:0 80:0 150:0 30:0.5 30:1 30:3 30:limited}; do
   fi
   echo "$name"
   docker exec -e LOAD_USERS="${LOAD_USERS:-1}" -e LOAD_PHASE_SECONDS="${LOAD_PHASE_SECONDS:-20}" -e LOAD_DEVICE=hd -e LOAD_ICE=direct -e LOAD_OUT="test-results/$name" \
-    -e LOAD_PHASES="${LOAD_PHASES:-animated}" -e LOAD_RECONNECT=0 "$viewer" node scripts/testing/viewer.mjs || echo "$name failed"
+    -e LOAD_SCREENSHOTS="${LOAD_SCREENSHOTS:-0}" -e LOAD_PHASES="${LOAD_PHASES:-animated}" \
+    -e LOAD_RECONNECT=0 "$viewer" node scripts/testing/viewer.mjs || echo "$name failed"
   clean
 done

@@ -452,10 +452,24 @@ async function stopAndCaptureChat() {
   await Promise.all(workers.map(async w => {
     await w.page.keyboard.press("z");
     await w.page.waitForFunction(() => window.__rbLatency.snapshot().marker?.frame === 0);
+    // Each viewer has its own stop time. Sample before encoding the PNG and
+    // keep the deadlines independent of the other viewers' network delays.
+    const start = performance.now();
+    const before = await w.page.evaluate(() => window.__rbLatency.mediaSample());
     await captureChat(w, "stopped");
+    for (const ms of [600, 1200, 2000, 10_000]) {
+      await sleep(Math.max(0, start + ms - performance.now()));
+      const after = await w.page.evaluate(() => window.__rbLatency.mediaSample());
+      const stage = ms === 10_000 ? "settled" : ms + "ms";
+      await captureChat(w, stage);
+      const elapsedMs = after.t - before.t;
+      const comparable = before.peerId !== undefined && before.peerId === after.peerId &&
+        elapsedMs > 0 && after.bytesReceived >= before.bytesReceived && after.framesDecoded >= before.framesDecoded;
+      emit("refinement", { slot: w.slot, stage, elapsedMs: round(elapsedMs),
+        frames: comparable ? after.framesDecoded - before.framesDecoded : null,
+        meanKbps: comparable ? round(8 * (after.bytesReceived - before.bytesReceived) / elapsedMs) : null });
+    }
   }));
-  await sleep(10_000);
-  await Promise.all(workers.map(w => captureChat(w, "settled")));
 }
 
 async function navigate(w, mode, seq, browser) {

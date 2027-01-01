@@ -61,11 +61,24 @@ def report(folder, host, viewer):
     summary = json.loads((folder/"summary.json").read_text())
     events = list(read_lines(folder/"events.jsonl"))
     rows = [r for r in events if r["event"] == "sample"]
+    # Page errors are cumulative for the receiver. Difference across successive
+    # observations before splitting by mode, including interleaved phases.
+    previous_errors = {}
+    for row in sorted(rows, key=lambda r: r["seq"]):
+        if row.get("exceptions") is not None:
+            slot, current = row["slot"], row["exceptions"]
+            previous = previous_errors.get(slot, 0)
+            row["newExceptions"] = current - previous if current >= previous else current
+            previous_errors[slot] = current
     windows = list(read_lines(folder/"windows.jsonl")) if (folder/"windows.jsonl").exists() else []
     senders = list(read_lines(folder/"senders.jsonl")) if (folder/"senders.jsonl").exists() else []
+    settings = summary.get("settings", {})
     result = dict(status=summary["status"], failed=summary.get("failed"), wallMs=summary["workloadWallMs"],
+                  setup={k: settings[k] for k in ("users", "phaseMs", "device", "quality",
+                         "chatFps", "soak", "ice", "loopbackTurn", "relayProtocol", "forceFallback") if k in settings},
                   continuity=summary.get("continuity"),
                   reconnectMs=summary["reconnectMs"],
+                  refinement=[e for e in events if e["event"] == "refinement"],
                   recoveries=[e for e in events if e["event"] == "outage_recovered"])
     if not rows:
         return {**result, "samples": 0}
@@ -172,6 +185,14 @@ def report(folder, host, viewer):
             maxMotionGapMs=max((r["maxMotionGapMs"] for r in selected
                                 if r.get("maxMotionGapMs") is not None), default=None),
             jpegMs=total("jpegMs"), nack=total("nack"), pli=total("pli"), packets=total("packets"),
+            deliveredFps=stats(r.get("deliveredFps") for r in selected), decoded=total("decoded"),
+            actions=total("actions"), phasesWithPeerChange=total("peerChanged"),
+            exceptions=total("newExceptions"), instrumentationErrors=total("instrumentationErrors"),
+            codec=sorted({r["codec"] for r in selected if r.get("codec")}),
+            # Keep short repetitions visible even if the phase aggregate looks good.
+            runs=[dict(seq=r["seq"], unique=r.get("uniqueFps"), inputMs=r.get("inputToDisplayMs"),
+                       pauses=r.get("pausesOver500Ms"), sizeMs=r.get("sizeMs"),
+                       failures=r.get("probeFailures")) for r in selected],
             retries=total("retries"), restarts=total("restarts"),
             clicks=total("clicks"), duplicateClicks=total("duplicateClicks"), duplicateKeys=total("duplicateKeys"),
             missingKeys=total("missingKeys"), unexpectedKeys=total("unexpectedKeys"),
