@@ -44,8 +44,18 @@ export const streamQualitySchema = z.enum(["low", "balanced", "high"]);
 export type StreamQuality = z.infer<typeof streamQualitySchema>;
 
 const sdpSchema = z.string().min(12).max(32_768).startsWith("v=0");
+const generation = z.number().int().min(1).max(2147483647);
+const fallbackReasons = new Set([
+  "unsupported", "h264_unsupported", "video_rejected", "configuration_failed", "negotiation_failed",
+  "answer_not_sent", "playback_blocked", "signaling_timeout", "ice_failed", "no_rtp", "no_decode",
+  "no_playout", "stream_stalled", "first_frame_timeout", "overload", "capture_stalled", "sender_unavailable",
+  "retry_denied", "retry_timeout", "client_fallback", "port_unavailable", "sender_closed", "sender_blocked",
+  "media_timeout", "sender_exited", "sender_protocol", "headed_required", "window_geometry", "sender_failure",
+  "invalid_start", "missing_port", "peer_unavailable", "offer_failed", "answer_failed", "candidate_failed",
+  "restart_failed", "invalid_region", "invalid_command", "capture_unavailable", "capture_changed", "frame_failed",
+]);
 const candidateEvent = z.object({
-  type: z.literal("rtc.candidate"),
+  type: z.literal("rtc.candidate"), generation: generation.optional(),
   candidate: z.object({
     candidate: z.string().max(1536),
     sdpMid: z.string().max(64).nullish(),
@@ -53,16 +63,23 @@ const candidateEvent = z.object({
     usernameFragment: z.string().max(256).nullish(),
   }),
 });
-const fallbackEvent = z.object({ type: z.literal("rtc.fallback"), reason: z.string().max(64) });
+const fallbackEvent = z.object({ type: z.literal("rtc.fallback"), generation: generation.optional(), reason: z.string().max(64).transform(value => fallbackReasons.has(value) ? value : "client_fallback") });
 const metric = z.number().finite().nonnegative();
 export const mediaStatsSchema = z.object({
-  type: z.literal("rtc.stats"),
+  type: z.literal("rtc.stats"), generation: generation.optional(),
   cpuPct: metric, fps: metric, bitrateKbps: metric, width: metric, height: metric,
   captureMs: metric, encodeMs: metric, drops: metric, throttlePct: metric,
   hostCpuPct: metric, stealPct: metric, memoryPressure: metric,
+  damageMs: metric.optional(), readMs: metric.optional(), convertMs: metric.optional(),
+  scaleMs: metric.optional(), x264Ms: metric.optional(), pullMs: metric.optional(),
+  sendMs: metric.optional(), activityWaitMs: metric.optional(), captureOpens: metric.optional(),
+  captureCloses: metric.optional(), level: metric.optional(), targetFps: metric.optional(),
+  targetKbps: metric.optional(),
+  transition: z.enum(["host_cpu", "steal", "memory", "throttle", "encoder", "deadlines",
+    "packet_loss", "delivery", "network_delay", "quiet", "recovered"]).optional(),
 });
 export const mediaConfigSchema = z.object({
-  type: z.literal("rtc.config"),
+  type: z.literal("rtc.config"), generation: generation.optional(),
   iceServers: z.array(z.object({ urls: z.array(z.string()), username: z.string(), credential: z.string() })),
   relayOnly: z.boolean(),
   fallback: z.boolean(),
@@ -74,11 +91,13 @@ export const mediaConfigSchema = z.object({
  * separately (see wsAuthMessageSchema).
  */
 export const clientMessageSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("rtc.answer"), sdp: sdpSchema }),
+  z.object({ type: z.literal("rtc.answer"), generation: generation.optional(), sdp: sdpSchema }),
   candidateEvent, fallbackEvent,
-  z.object({ type: z.literal("rtc.restart") }),
+  z.object({ type: z.literal("rtc.retry"), generation }),
+  z.object({ type: z.literal("rtc.playing"), generation }),
+  z.object({ type: z.literal("rtc.restart"), generation: generation.optional() }),
   z.object({
-    type: z.literal("rtc.network"),
+    type: z.literal("rtc.network"), generation: generation.optional(),
     lossPct: metric.max(100), rttMs: metric.max(120_000), jitterMs: metric.max(120_000),
     fps: metric.max(240), bitrateKbps: metric.max(1_000_000),
   }),
@@ -236,6 +255,7 @@ export const agentInitMessageSchema = z.object({
   startUrl: z.string().max(4096),
   touch: z.boolean().optional(),
   webrtc: z.boolean().optional(),
+  generation: generation.optional(),
   fallback: z.boolean().optional(),
 });
 
@@ -246,7 +266,7 @@ export type AgentCommand = z.infer<typeof agentCommandSchema>;
 
 /** JSON messages sent by the browser agent or by the application server. */
 export const agentEventSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("rtc.offer"), sdp: sdpSchema }),
+  z.object({ type: z.literal("rtc.offer"), generation: generation.optional(), sdp: sdpSchema }),
   candidateEvent, fallbackEvent, mediaStatsSchema,
   z.object({ type: z.literal("ready") }),
   z.object({

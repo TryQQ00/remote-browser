@@ -1,3 +1,5 @@
+// Recovery cases adapted from m1k1o/neko 8b1cebb6 webrtc.test.ts, Apache-2.0
+// (../public/THIRD-PARTY-NOTICES.txt). Modified for node:test, JPEG and generation checks.
 import assert from "node:assert/strict";
 import { describe, test, type TestContext } from "node:test";
 import type { ClientMessage, ServerEvent } from "@rb/protocol";
@@ -61,13 +63,17 @@ test("receiver rates are interval deltas, selected ICE pair wins over stale nomi
 });
 
 const config = { type: "rtc.config", fallback: true, relayOnly: false, iceServers: [] } as const;
-const offer: ServerEvent = { type: "rtc.offer", sdp: "v=0\r\n" };
+const h264 = "v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=rtpmap:96 H264/90000\r\n";
+const offer = { type: "rtc.offer", sdp: h264 + "a=sendonly\r\n" } as const;
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function setup(t: TestContext, supported = true) {
-  let now = 0;
+  let now = 100;
   let tick: (() => void) | null = null;
-  let frame: (() => void) | null = null;
+  let frame: VideoFrameRequestCallback | null = null;
+  let frameNumber = 0;
+  let nextTimer = 0;
+  const timers = new Map<number, { at: number; cb: () => void }>();
   const states: PlaybackState[] = [];
   const sent: ClientMessage[] = [];
   const peers: Peer[] = [];
@@ -82,7 +88,8 @@ function setup(t: TestContext, supported = true) {
     constructor(public options: RTCConfiguration) { peers.push(this); }
     setConfiguration(options: RTCConfiguration) { this.options = options; }
     async setRemoteDescription() { this.remote = true; }
-    async createAnswer() { return { type: "answer", sdp: "v=0\r\n" }; }
+    answerSdp = h264 + "a=recvonly\r\n";
+    async createAnswer() { return { type: "answer", sdp: this.answerSdp }; }
     async setLocalDescription() {
       this.onicecandidate?.({ candidate: { candidate: "local", toJSON: () => ({}) } });
     }
@@ -95,14 +102,19 @@ function setup(t: TestContext, supported = true) {
   }
   const doc = { hidden: false };
   const video = {
-    paused: false, srcObject: null,
+    paused: false, srcObject: null, readyState: 4, videoWidth: 1280, videoHeight: 720, currentTime: 0,
     play: async () => {},
-    requestVideoFrameCallback(cb: () => void) { frame = cb; return 1; },
+    requestVideoFrameCallback(cb: VideoFrameRequestCallback) { frame = cb; return 1; },
     cancelVideoFrameCallback() { frame = null; },
   };
   const win = {
-    setInterval(cb: () => void) { tick = cb; return 1; },
+    setInterval(cb: () => void) { assert.equal(tick, null); tick = cb; return 1; },
     clearInterval() { tick = null; },
+    setTimeout(cb: () => void, delay: number) {
+      timers.set(++nextTimer, { at: now + delay, cb });
+      return nextTimer;
+    },
+    clearTimeout(id: number) { timers.delete(id); },
   };
   const player = new StreamPlayer(
     video as unknown as HTMLVideoElement,
@@ -121,8 +133,20 @@ function setup(t: TestContext, supported = true) {
   t.mock.method(performance, "now", () => now);
   return {
     player, sent, states, peers, doc, video,
-    advance(ms: number) { now += ms; tick?.(); },
-    present() { frame?.(); },
+    pending: () => timers.size + Number(Boolean(tick)),
+    callback: () => frame,
+    advance(ms: number) {
+      now += ms;
+      for (const [id, timer] of [...timers]) {
+        if (now >= timer.at && timers.delete(id)) timer.cb();
+      }
+      tick?.();
+    },
+    present(receiveTime = now) {
+      const cb = frame;
+      frame = null;
+      cb?.(now, { receiveTime, presentedFrames: ++frameNumber, mediaTime: frameNumber / 18 } as VideoFrameCallbackMetadata);
+    },
     track() { peers.at(-1)?.ontrack?.({ receiver: {}, track: { kind: "video" }, streams: [{}] }); },
   };
 }
@@ -142,6 +166,7 @@ test("trickle ICE is ordered around SDP, network telemetry starts after two samp
   assert.equal(states.at(-1)?.phase, "playing");
   advance(2000);
   await flush();
+  present();
   advance(2000);
   await flush();
   assert.deepEqual(sent.at(-1), {
@@ -160,9 +185,13 @@ test("hidden tabs resume without spurious failures, then ICE restarts on the sam
   track();
   present();
   doc.hidden = true;
+  player.suspend();
   advance(45_000);
   doc.hidden = false;
   player.resume();
+  present(1000);
+  assert.equal(states.at(-1)?.phase, "connecting");
+  present();
   assert.equal(states.at(-1)?.phase, "playing");
   peers[0].iceConnectionState = "failed";
   advance(500);
@@ -177,7 +206,7 @@ test("hidden tabs resume without spurious failures, then ICE restarts on the sam
   assert.equal(player.acceptsJpeg, false);
 });
 
-test("first-frame timeout permits one ICE restart, then sticky JPEG fallback", t => {
+test("legacy signaling permits one ICE restart, then JPEG without new message types", t => {
   const { player, peers, sent, states, advance } = setup(t);
   player.handle({ ...config, iceServers: [] });
   advance(5_999);
@@ -193,8 +222,68 @@ test("first-frame timeout permits one ICE restart, then sticky JPEG fallback", t
   player.jpegDisplayed();
   assert.equal(peers.length, 1);
   assert.equal(states.at(-1)?.phase, "playing");
-  assert.equal(states.at(-1)?.fallbackReason, "first_frame_timeout");
+  assert.equal(states.at(-1)?.fallbackReason, "signaling_timeout");
 });
+
+test("a failed ICE restart requests another peer and keeps JPEG until a fresh frame, twice", async t => {
+  const { player, sent, peers, states, advance, track, present, callback, pending } = setup(t);
+  player.handle({ ...config, generation: 1 });
+  player.handle({ ...offer, generation: 1 });
+  await flush();
+  track();
+  present();
+  for (const generation of [1, 2]) {
+    const oldFrame = callback();
+    peers.at(-1)!.iceConnectionState = "failed";
+    advance(500);
+    advance(6_001);
+    assert.ok(peers.at(-1)!.closed);
+    player.jpegDisplayed();
+    player.handle({ ...config, generation }); // TURN credential rotation
+    assert.equal(peers.length, generation);
+    advance(2_500);
+    assert.deepEqual(sent.at(-1), { type: "rtc.retry", generation });
+    assert.equal(pending(), 1);
+    player.handle({ ...config, generation: generation + 1 });
+    player.handle({ ...offer, generation });
+    player.handle({ type: "rtc.candidate", generation, candidate: { candidate: "late" } });
+    player.handle({ type: "rtc.candidate", generation: generation + 1, candidate: { candidate: "early" } });
+    player.handle({ ...offer, generation: generation + 1 });
+    await flush();
+    track();
+    assert.equal(peers.at(-1)!.added, 1);
+    player.handle({ type: "rtc.fallback", generation, reason: "sender_exited" });
+    oldFrame?.(performance.now(), { receiveTime: performance.now() } as VideoFrameCallbackMetadata);
+    present(10);
+    assert.equal(player.acceptsJpeg, true);
+    assert.equal(states.at(-1)?.phase, "playing");
+    present();
+    assert.equal(player.acceptsJpeg, false);
+    assert.deepEqual(sent.at(-1), { type: "rtc.playing", generation: generation + 1 });
+    assert.equal(peers.filter(p => !p.closed).length, 1);
+  }
+  assert.ok(sent.every(m => "generation" in m));
+  player.reset();
+  assert.equal(pending(), 0);
+});
+
+for (const [reason, sdp] of [
+  ["video_rejected", h264.replace("video 9", "video 0")],
+  ["h264_unsupported", h264.replace("H264", "VP8")],
+  ["h264_unsupported", h264.replace("SAVPF 96", "SAVPF 100")],
+] as const) {
+  test(`unusable video answer (${reason}) stays on JPEG and never retries`, async t => {
+    const { player, sent, peers, advance, pending } = setup(t);
+    player.handle({ ...config, generation: 1 });
+    peers[0]!.answerSdp = sdp;
+    player.handle({ ...offer, generation: 1 });
+    await flush();
+    advance(60_000);
+    assert.deepEqual(sent, [{ type: "rtc.fallback", generation: 1, reason }]);
+    assert.ok(player.acceptsJpeg);
+    assert.equal(pending(), 0);
+  });
+}
 
 test("unsupported browsers honor the server fallback flag", t => {
   const { player, states, sent } = setup(t, false);
@@ -204,6 +293,118 @@ test("unsupported browsers honor the server fallback flag", t => {
   player.reset();
   player.handle({ ...config, iceServers: [] });
   assert.deepEqual(sent, [{ type: "rtc.fallback", reason: "unsupported" }]);
+});
+
+test("only one pending retry, bounded backoff on denial, timeout and failed new sender", t => {
+  const { player, sent, peers, states, advance, pending } = setup(t);
+  t.mock.method(Math, "random", () => 0.5);
+  player.handle({ ...config, generation: 1, relayOnly: true });
+  player.handle({ type: "rtc.fallback", generation: 1, reason: "ice_failed" });
+  player.jpegDisplayed();
+  for (const [index, delay] of [1_000, 2_000, 4_000, 8_000].entries()) {
+    advance(delay - 1);
+    assert.equal(sent.length, index);
+    advance(1);
+    const generation = index < 3 ? 1 : 2;
+    assert.deepEqual(sent.at(-1), { type: "rtc.retry", generation });
+    player.handle({ ...config, generation });
+    player.resume();
+    player.online();
+    assert.equal(pending(), 1);
+    advance(7_999);
+    assert.equal(sent.length, index + 1);
+    if (index === 0) player.handle({ type: "rtc.fallback", reason: "retry_denied", generation });
+    else if (index === 2) {
+      player.handle({ ...config, generation: 2 });
+      player.handle({ type: "rtc.fallback", reason: "sender_unavailable", generation: 2 });
+    } else advance(1);
+    assert.ok(player.acceptsJpeg);
+    assert.equal(states.at(-1)?.phase, "playing");
+  }
+  advance(120_000);
+  assert.equal(sent.length, 4);
+  assert.equal(pending(), 0);
+  assert.ok(peers.every(p => p.closed));
+  player.online();
+  advance(1_000);
+  assert.equal(sent.length, 5);
+  player.reset();
+  assert.equal(pending(), 0);
+});
+
+test("a hidden tab cancels its retry, returning schedules only one", t => {
+  const { player, sent, pending, advance, doc } = setup(t);
+  player.handle({ ...config, generation: 17 });
+  player.handle({ type: "rtc.fallback", generation: 17, reason: "capture_stalled" });
+  doc.hidden = true;
+  player.suspend();
+  player.online();
+  advance(120_000);
+  assert.equal(pending(), 0);
+  assert.deepEqual(sent, []);
+  doc.hidden = false;
+  player.resume();
+  player.resume();
+  advance(1_201);
+  assert.deepEqual(sent, [{ type: "rtc.retry", generation: 17 }]);
+  assert.equal(pending(), 1);
+});
+
+for (const reason of ["no_rtp", "no_decode", "no_playout"]) {
+  test(`ICE connected without a frame identifies ${reason} after the restart`, async t => {
+    const { player, peers, sent, advance, track } = setup(t);
+    player.handle({ ...config, generation: 2 });
+    const pc = peers[0]!;
+    pc.getStats = async () => {
+      const sample = report(pc.statsIndex++);
+      if (reason === "no_rtp") return new Map() as RTCStatsReport;
+      if (reason === "no_decode") sample.get("rtp").framesDecoded = 0;
+      return sample;
+    };
+    for (const attempt of [0, 1]) {
+      player.handle({ ...offer, generation: 2 });
+      await flush();
+      if (!attempt) track();
+      for (let n = 0; n < 3; n++) {
+        advance(2_000);
+        await flush();
+      }
+    }
+    assert.deepEqual(sent.at(-1), { type: "rtc.fallback", generation: 2, reason });
+    assert.equal(sent.filter(m => m.type === "rtc.restart").length, 1);
+    assert.equal(pc.closed, true);
+  });
+}
+
+test("a stale SDP promise cannot send after a negotiation deadline", async t => {
+  const { player, peers, sent, advance } = setup(t);
+  const pending = Promise.withResolvers<{ type: string; sdp: string }>();
+  player.handle({ ...config, generation: 3 });
+  peers[0]!.createAnswer = () => pending.promise;
+  player.handle({ ...offer, generation: 3 });
+  await flush();
+  advance(6_001);
+  pending.resolve({ type: "answer", sdp: h264 });
+  await flush();
+  assert.deepEqual(sent, [{ type: "rtc.fallback", generation: 3, reason: "signaling_timeout" }]);
+  assert.ok(peers[0]!.closed);
+});
+
+test("a missing inbound H.264 capability does not trigger a retry", t => {
+  const { player, peers, sent, pending } = setup(t);
+  const original = Object.getOwnPropertyDescriptor(globalThis, "RTCRtpReceiver");
+  Object.defineProperty(globalThis, "RTCRtpReceiver", {
+    configurable: true, value: { getCapabilities: () => ({ codecs: [{ mimeType: "video/VP8" }] }) },
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "RTCRtpReceiver", original);
+    else Reflect.deleteProperty(globalThis, "RTCRtpReceiver");
+  });
+  player.handle({ ...config, generation: 9 });
+  player.online();
+  assert.deepEqual(sent, [{ type: "rtc.fallback", reason: "h264_unsupported", generation: 9 }]);
+  assert.equal(peers.length, 0);
+  assert.equal(pending(), 0);
 });
 
 test("revocation and logout release the track and suppress pending answers, callbacks and stats", async t => {

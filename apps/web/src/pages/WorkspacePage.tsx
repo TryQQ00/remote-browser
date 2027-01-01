@@ -591,14 +591,14 @@ export function WorkspacePage({
         onFrame: (data) => frameHandlerRef.current(data),
         onPlayback: (next) => {
           setPlayback(next);
-          if (next.phase === "playing") return;
+          if (next.phase === "playing" && next.transport === "websocket") return;
           // An outstanding JPEG decode must not paint after logout, a new
           // connection, or negotiation of a different transport.
           imageGenerationRef.current++;
           pendingFrameRef.current = null;
           const canvas = canvasRef.current;
           if (canvas && canvas.width) canvas.width = 0;
-          if (next.transport === "websocket" && next.fallbackReason) {
+          if (next.transport === "websocket" && next.fallbackReason && !document.hidden) {
             showToast("Видео недоступно. Включён резервный режим.", "neutral");
           }
         },
@@ -825,7 +825,8 @@ export function WorkspacePage({
           const bitmap = await createImageBitmap(blob);
           try {
             const canvas = canvasRef.current;
-            if (!canvas || generation !== imageGenerationRef.current) continue;
+            if (!canvas || document.hidden || !connectionRef.current?.player.acceptsJpeg ||
+                generation !== imageGenerationRef.current) continue;
             if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
               canvas.width = bitmap.width;
               canvas.height = bitmap.height;

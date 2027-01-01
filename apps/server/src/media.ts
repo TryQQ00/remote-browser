@@ -102,15 +102,25 @@ export class MediaPort {
   }
 
   offer(sdp: string) {
-    this.ufrag = /^a=ice-ufrag:([a-zA-Z0-9+/]+)\r?$/m.exec(sdp)?.[1] ?? "";
+    const next = /^a=ice-ufrag:([a-zA-Z0-9+/]+)\r?$/m.exec(sdp)?.[1] ?? "";
+    if (next !== this.ufrag) {
+      this.ufrag = next;
+      this.closeMappings();
+    }
+  }
+
+  private closeMappings() {
+    for (const peer of this.peers.values()) {
+      try { peer.socket.close(); } catch { /* DNS lookup or bind already failed */ }
+    }
+    this.peers.clear();
   }
 
   close() {
     if (this.closed) return;
     this.closed = true;
     clearInterval(this.sweep);
-    for (const peer of this.peers.values()) peer.socket.close();
-    this.peers.clear();
-    this.socket.close();
+    this.closeMappings();
+    try { this.socket.close(); } catch { /* bind failed */ }
   }
 }

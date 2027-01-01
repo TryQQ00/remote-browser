@@ -233,6 +233,9 @@ interface ClientSession {
   resize: Extract<ClientMessage, { type: "resize" }> | null;
   heldKeys: Map<string, { tab: TabState; key: string; code: string; vk: number }>;
   video: VideoSender | null;
+  generation: number;
+  fallback: boolean;
+  recovering: boolean;
   id: string;
   ws: WebSocket;
   workspaceId: string;
@@ -392,6 +395,9 @@ export class BrowserManager {
       }
       session = {
         video: null,
+        generation: parsed.data.webrtc ? parsed.data.generation ?? 1 : 0,
+        fallback: parsed.data.fallback !== false,
+        recovering: false,
         pendingTarget: null,
         resize: null,
         heldKeys: new Map(),
@@ -485,7 +491,33 @@ export class BrowserManager {
     }
     const message = parsed.data;
     if (message.type.startsWith("rtc.")) {
-      if (session.ready) session.video?.handle(message);
+      if (!session.ready || !session.generation) return;
+      if (message.type === "rtc.retry") {
+        if (message.generation <= session.generation || session.video || !session.fallback) return;
+        session.generation = message.generation;
+        session.recovering = true;
+        this.createVideo(session);
+        void this.enqueueMutation(async () => {
+          if (this.client !== session || session.generation !== message.generation || !session.video) return;
+          const tab = this.activeTabInternal();
+          if (tab) await this.startScreencastInternal(tab);
+        }).catch(() => this.logger.warn("retry_failed"));
+        return;
+      }
+      if (("generation" in message ? message.generation ?? 1 : 1) !== session.generation) return;
+      if (message.type === "rtc.playing") {
+        if (!session.video || !session.recovering) return;
+        session.recovering = false;
+        session.framePump?.clearPending();
+        this.clearPendingScreencastFrame();
+        void this.enqueueMutation(async () => {
+          if (this.client === session && session.generation === message.generation && session.video) {
+            await this.stopActiveScreencastInternal();
+          }
+        }).catch(() => this.logger.warn("fallback_stop_failed"));
+        return;
+      }
+      session.video?.handle(message);
       return;
     }
     if (message.type === "ping") {
@@ -662,31 +694,39 @@ export class BrowserManager {
       if (!this.client) this.scheduleIdleSuspend();
       return;
     }
-    if (init.webrtc) {
-      session.video = new VideoSender(
-        event => { if (this.client === session) this.sendJson(session, event); },
-        reason => {
-          if (this.client !== session || !session.ready) return;
-          if (init.fallback === false) {
-            this.sendError(session, "media_failed", "Видеопоток недоступен");
-            return;
-          }
-          session.video = null;
-          this.sendJson(session, { type: "rtc.fallback", reason });
-          void this.enqueueMutation(async () => {
-            if (this.client !== session || !session.ready) return;
-            const tab = this.activeTabInternal();
-            if (!tab) return;
-            // A resize can fail before X11 geometry measurement starts.
-            // The JPEG surface must match the advertised input coordinates.
-            await this.applyViewportToTabInternal(tab);
-            await this.startScreencastInternal(tab);
-            await this.sendScreenshotInternal(tab);
-          }).catch(() => this.logger.warn("fallback_failed"));
-        },
-      );
-    }
+    if (init.webrtc) this.createVideo(session);
     await this.attachClient(session, launched);
+  }
+
+  private createVideo(session: ClientSession): void {
+    const generation = session.generation;
+    const current = () => this.client === session && session.ready && session.generation === generation;
+    session.video = new VideoSender(
+      event => {
+        if (current() && session.video && event.type.startsWith("rtc.")) {
+          this.sendJson(session, Object.assign(event, { generation }));
+        }
+      },
+      reason => {
+        if (!current()) return;
+        session.video = null;
+        session.recovering = false;
+        this.sendJson(session, { type: "rtc.fallback", reason, generation });
+        if (!session.fallback) {
+          this.sendError(session, "media_failed", "Видеопоток недоступен");
+          return;
+        }
+        void this.enqueueMutation(async () => {
+          if (!current()) return;
+          const tab = this.activeTabInternal();
+          if (!tab || session.hidden) return;
+          // A resize can fail before X11 geometry measurement starts.
+          await this.applyViewportToTabInternal(tab);
+          await this.startScreencastInternal(tab);
+          await this.sendScreenshotInternal(tab);
+        }).catch(() => this.logger.warn("fallback_failed"));
+      },
+    );
   }
 
   private async attachClient(session: ClientSession, launched: boolean): Promise<void> {
@@ -1467,9 +1507,10 @@ export class BrowserManager {
 
   private async startScreencastInternal(tab: TabState): Promise<void> {
     if (!this.client?.ready || this.client.hidden || this.activeTabId !== tab.id || tab.removed) return;
-    if (this.client.video) {
-      await this.client.video.show(tab.cdp, this.externalChrome?.process.pid, this.viewport, this.client.quality);
-      return;
+    const session = this.client;
+    if (session.video) {
+      await session.video.show(tab.cdp, this.externalChrome?.process.pid, this.viewport, session.quality);
+      if (this.client !== session || !session.recovering || session.hidden || tab.removed) return;
     }
     if (tab.screencastActive) return;
     this.clearPendingScreencastFrame();
@@ -1508,7 +1549,7 @@ export class BrowserManager {
 
   private async sendScreenshotInternal(tab: TabState): Promise<void> {
     const session = this.client;
-    if (!session?.ready || session.video || session.hidden || tab.removed) return;
+    if (!session?.ready || (session.video && !session.recovering) || session.hidden || tab.removed) return;
     this.clearPendingScreencastFrame();
     try {
       const preset = STREAM_PRESETS[session.quality];
@@ -1517,14 +1558,14 @@ export class BrowserManager {
         quality: preset.jpegQuality,
         fromSurface: true,
       });
-      this.sendFrame(session, Buffer.from(result.data, "base64"));
+      if (tab.active && !tab.removed && !session.hidden) this.sendFrame(session, Buffer.from(result.data, "base64"));
     } catch {
       // Navigation or tab shutdown can invalidate a screenshot.
     }
   }
 
   private sendFrame(session: ClientSession, jpeg: Buffer): void {
-    if (!session.ready || session.video || !session.framePump) return;
+    if (this.client !== session || !session.ready || (session.video && !session.recovering) || !session.framePump) return;
     const frame = Buffer.allocUnsafe(jpeg.length + 1);
     frame[0] = BINARY_FRAME_JPEG;
     jpeg.copy(frame, 1);
@@ -1535,6 +1576,8 @@ export class BrowserManager {
     tab: TabState,
     event: { data: string; sessionId: number },
   ): Promise<void> {
+    const owner = this.client;
+    const generation = owner?.generation;
     try {
       await tab.cdp.send("Page.screencastFrameAck", { sessionId: event.sessionId });
     } catch {
@@ -1542,7 +1585,7 @@ export class BrowserManager {
     }
     const session = this.client;
     if (
-      !session?.ready ||
+      !session?.ready || session !== owner || session.generation !== generation ||
       session.hidden ||
       !tab.screencastActive ||
       tab.removed ||
@@ -1799,17 +1842,12 @@ export class BrowserManager {
       case "visibility": {
         if (session.hidden === message.hidden) return;
         session.hidden = message.hidden;
-        if (session.video) {
-          if (session.hidden) session.video.pause();
-          else await this.enqueueMutation(async () => {
-            const active = this.activeTabInternal();
-            if (!active || this.client !== session) return;
-            await this.startScreencastInternal(active);
-            this.scheduleFocusRefresh(active, 60);
-          });
-          return;
+        if (session.hidden) {
+          session.video?.pause();
+          this.releaseKeys(session);
         }
         await this.enqueueMutation(async () => {
+          if (this.client !== session) return;
           const tab = this.activeTabInternal();
           if (!tab) return;
           if (session.hidden) {

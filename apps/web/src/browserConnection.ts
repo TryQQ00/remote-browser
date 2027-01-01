@@ -61,9 +61,19 @@ export class BrowserConnection {
   private pingTimes = new Map<number, number>();
   private lastRttMs: number | null = null;
   private pingNonce = 0;
+  private hidden = false;
+  private viewport: Extract<ClientMessage, { type: "resize" }> | null = null;
   private readonly onVisibilityChange = (): void => {
-    this.send({ type: "visibility", hidden: document.hidden });
-    if (!document.hidden) this.player.resume();
+    const hidden = document.hidden;
+    if (!this.ready || hidden === this.hidden) return;
+    if (!this.send({ type: "visibility", hidden })) return;
+    this.hidden = hidden;
+    if (hidden) this.player.suspend();
+    else this.player.resume();
+  };
+  private readonly onOnline = (): void => {
+    if (this.ready) this.player.online();
+    else if (this.reconnectTimer !== null) this.reconnectNow();
   };
 
   constructor(
@@ -101,16 +111,18 @@ export class BrowserConnection {
     this.running = true;
     this.attempt = 0;
     document.addEventListener("visibilitychange", this.onVisibilityChange);
+    window.addEventListener("online", this.onOnline);
     void this.connect();
   }
 
   stop(): void {
     this.generation++;
-    this.player.reset(false);
+    this.player.reset();
     this.running = false;
     this.ready = false;
     this.pingTimes.clear();
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    window.removeEventListener("online", this.onOnline);
     this.clearTimers();
     const ws = this.ws;
     this.ws = null;
@@ -126,8 +138,8 @@ export class BrowserConnection {
 
   reconnectNow(): void {
     if (!this.running) {
-      this.running = true;
-      this.attempt = 0;
+      this.start();
+      return;
     }
     this.ready = false;
     this.pingTimes.clear();
@@ -147,8 +159,11 @@ export class BrowserConnection {
 
   send(message: ClientMessage): boolean {
     if (!this.ready || !this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    if (message.type === "resize" && this.viewport?.width === message.width &&
+        this.viewport.height === message.height) return true;
     try {
       this.ws.send(JSON.stringify(message));
+      if (message.type === "resize") this.viewport = message;
       return true;
     } catch {
       return false;
@@ -176,6 +191,9 @@ export class BrowserConnection {
   private setStatus(status: ConnectionStatus, message: string | null = null): void {
     if (status !== "connected") {
       this.player.reset();
+      // The agent starts visible. Only an initially hidden page needs a command.
+      this.hidden = false;
+      this.viewport = null;
       this.framesReceived = 0;
       this.frameBytesReceived = 0;
       this.lastFrameAt = null;
@@ -306,7 +324,7 @@ export class BrowserConnection {
         this.callbacks.onEvent(message);
         return;
       }
-      if (this.ready && this.player.acceptsJpeg && event.data instanceof ArrayBuffer) {
+      if (this.ready && !document.hidden && this.player.acceptsJpeg && event.data instanceof ArrayBuffer) {
         this.framesReceived += 1;
         this.frameBytesReceived += event.data.byteLength;
         this.lastFrameAt = performance.now();
@@ -369,7 +387,9 @@ export class BrowserConnection {
   private scheduleReconnect(delay: number): void {
     if (!this.running) return;
     if (this.reconnectTimer !== null) window.clearTimeout(this.reconnectTimer);
+    const generation = this.generation;
     this.reconnectTimer = window.setTimeout(() => {
+      if (this.generation !== generation) return;
       this.reconnectTimer = null;
       void this.connect();
     }, delay);

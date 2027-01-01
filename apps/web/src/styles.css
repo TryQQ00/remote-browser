@@ -805,6 +805,8 @@ textarea:focus-visible,
 
 .browser-video,
 .browser-canvas {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
@@ -812,8 +814,17 @@ textarea:focus-visible,
   pointer-events: none;
 }
 
-.browser-screen[data-transport="webrtc"] .browser-canvas,
-.browser-screen[data-transport="websocket"] .browser-video {
+/* Keep video rendering behind an opaque JPEG/empty canvas until a fresh frame.
+   display:none on the video can suppress presentation callbacks. */
+.browser-canvas {
+  background: #000;
+  /* An opaque mask keeps the picture fully covered while preventing Chrome
+     from dropping every occluded frame in the absence of video callbacks. */
+  -webkit-mask-image: linear-gradient(black, black);
+  mask-image: linear-gradient(black, black);
+}
+
+.browser-screen[data-transport="webrtc"][data-state="playing"] .browser-canvas {
   display: none;
 }
 

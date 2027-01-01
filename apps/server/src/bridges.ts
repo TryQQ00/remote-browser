@@ -6,6 +6,7 @@ import {
   BINARY_FRAME_JPEG,
   clientMessageSchema,
   type AgentCommand,
+  type AgentEvent,
   type ClientMessage,
   type FileInfo,
   WS_CLOSE_INTERNAL_ERROR,
@@ -24,7 +25,15 @@ import { LatestFramePump, type FramePumpStats } from "./framePump.js";
 import { WorkspaceCapacity } from "./capacity.js";
 import { MediaPort, mediaConfig, mediaSettings } from "./media.js";
 
+type MediaStats = Extract<AgentEvent, { type: "rtc.stats" }>;
 interface Bridge {
+  generation: number;
+  mediaStats: MediaStats | null;
+  mediaStatsAt: number | null;
+  retryTimer: NodeJS.Timeout | null;
+  retries: number[];
+  failures: Record<string, number>;
+  retryable: boolean;
   id: string;
   userId: string;
   username: string;
@@ -66,6 +75,8 @@ export interface ConnectionInfo {
   remoteAddress: string;
   agentReady: boolean;
   frameStats: FramePumpStats | null;
+  mediaStats: MediaStats | null;
+  mediaStatsAt: number | null;
 }
 
 function rawDataToBuffer(data: RawData): Buffer {
@@ -139,6 +150,13 @@ export class ConnectionManager {
       auditClosed: false,
       heartbeat: null,
       media: null,
+      generation: 1,
+      mediaStats: null,
+      mediaStatsAt: null,
+      retryTimer: null,
+      retries: [],
+      retryable: false,
+      failures: {},
       credentialsTimer: null,
       admin: auth.user.role === "admin",
       signals: 0,
@@ -184,6 +202,7 @@ export class ConnectionManager {
           workspaceToken: this.tokenForWorkspace(bridge.workspace.id, bridge.slot.id),
           wipeProfile,
           startUrl: this.config.startUrl,
+          generation: bridge.generation,
           webrtc: mediaSettings(bridge.slot).enabled,
           fallback: mediaSettings(bridge.slot).fallback,
         } satisfies AgentCommand),
@@ -209,9 +228,22 @@ export class ConnectionManager {
       const parsed = agentEventSchema.safeParse(parsedJson);
       if (!parsed.success) return;
       const event = parsed.data;
-      if (event.type === "rtc.stats" && !bridge.admin) return;
-      if (event.type === "rtc.offer") bridge.media?.offer(event.sdp);
-      if (event.type === "rtc.fallback") this.stopMedia(bridge);
+      if (event.type === "rtc.stats" || event.type === "rtc.offer" ||
+          event.type === "rtc.candidate" || event.type === "rtc.fallback") {
+        if (!bridge.media || (event.generation ?? 1) !== bridge.generation) return;
+        event.generation = bridge.generation;
+        if (event.type === "rtc.stats") {
+          bridge.mediaStats = event;
+          bridge.mediaStatsAt = Date.now();
+          if (!bridge.admin) return;
+        }
+        if (event.type === "rtc.offer") bridge.media.offer(event.sdp);
+        if (event.type === "rtc.fallback") {
+          this.fallback(bridge, event.reason, false);
+          return;
+        }
+      }
+      if (event.type === "ready" && bridge.agentReady) return;
       if (event.type === "ready") {
         bridge.agentReady = true;
         // The first successful browser start initializes the profile. This
@@ -231,17 +263,7 @@ export class ConnectionManager {
       }
       this.sendClientJson(bridge, event);
       if (event.type === "ready") {
-        const settings = mediaSettings(bridge.slot);
-        if (settings.enabled && !bridge.media) {
-          bridge.media = new MediaPort(settings.port, new URL(bridge.slot.wsUrl).hostname, () => {
-            this.sendToAgentNow(bridge, { type: "rtc.fallback", reason: "port_unavailable" });
-            this.stopMedia(bridge);
-          });
-          const configure = () => this.sendClientJson(bridge, mediaConfig(bridge.id, bridge.slot));
-          configure();
-          bridge.credentialsTimer = setInterval(configure, 30 * 60_000);
-          bridge.credentialsTimer.unref();
-        }
+        if (mediaSettings(bridge.slot).enabled) this.startMedia(bridge);
         this.flushPending(bridge);
       }
     });
@@ -285,13 +307,7 @@ export class ConnectionManager {
         return;
       }
       try {
-        const session = this.store.findAuthSessionById(bridge.authSessionId);
-        const workspace = this.store.getWorkspaceById(bridge.workspace.id);
-        if (
-          !session || session.revoked_at || session.user.disabled === 1 ||
-          Date.parse(session.expires_at) <= Date.now() ||
-          workspace?.user_id !== bridge.userId || workspace.slot_id !== bridge.slot.id
-        ) {
+        if (!this.authorized(bridge)) {
           this.closeBridge(bridge, WS_CLOSE_SESSION_REVOKED, "session_expired", true);
           return;
         }
@@ -333,13 +349,29 @@ export class ConnectionManager {
       const command = this.normalizeClientMessage(bridge, parsed.data);
       if (!command) return;
       if (command.type.startsWith("rtc.")) {
-        if (!bridge.agentReady || !bridge.media) return;
+        if (!bridge.agentReady || !isOpen(bridge.agentSocket) ||
+            ("generation" in command ? command.generation ?? 1 : 1) !== bridge.generation) return;
         const now = Date.now();
         if (now - bridge.signalWindow > 10_000) {
           bridge.signals = 0;
           bridge.signalWindow = now;
         }
         if (++bridge.signals > 100) return;
+        if (command.type === "rtc.retry") {
+          if (!bridge.media && bridge.retryable) this.retryMedia(bridge, now);
+          return;
+        }
+        if (!bridge.media) return;
+        if (command.type === "rtc.playing") {
+          if (!bridge.retryTimer) return;
+          clearTimeout(bridge.retryTimer);
+          bridge.retryTimer = null;
+          bridge.framePump?.close(); // discard any trailing JPEG
+        }
+        if (command.type === "rtc.fallback") {
+          if (mediaSettings(bridge.slot).fallback) this.fallback(bridge, command.reason, true);
+          return;
+        }
         this.sendToAgentNow(bridge, command);
         return;
       }
@@ -452,7 +484,88 @@ export class ConnectionManager {
     }
   }
 
+  // Read the original grant only. A media retry must neither redeem a
+  // second ticket nor touch activity, extend expiry or reserve a new seat.
+  private authorized(bridge: Bridge): boolean {
+    const session = this.store.findAuthSessionById(bridge.authSessionId);
+    const workspace = this.store.getWorkspaceBySlot(bridge.slot.id);
+    return !bridge.closed && this.bridges.get(bridge.userId) === bridge &&
+      !!session && session.user_id === bridge.userId && !session.revoked_at &&
+      session.user.disabled === 0 && Date.parse(session.expires_at) > Date.now() &&
+      !(session.user.must_change_password === 1 && session.auth_method === "password") &&
+      (session.user.role === "admin") === bridge.admin &&
+      workspace?.id === bridge.workspace.id && workspace.user_id === bridge.userId &&
+      workspace.kind === bridge.workspace.kind &&
+      (workspace.kind !== "preparation" || (bridge.admin && !!workspace.prepared_for_user_id &&
+        workspace.prepared_for_user_id === bridge.workspace.prepared_for_user_id));
+  }
+
+  private retryMedia(bridge: Bridge, now: number): void {
+    try {
+      if (!this.authorized(bridge)) {
+        this.closeBridge(bridge, WS_CLOSE_SESSION_REVOKED, "session_expired", true);
+        return;
+      }
+    } catch {
+      this.closeBridge(bridge, WS_CLOSE_INTERNAL_ERROR, "authorization_failed", true);
+      return;
+    }
+    const settings = mediaSettings(bridge.slot);
+    if (!isOpen(bridge.clientSocket) || !settings.enabled || !settings.fallback) return;
+    // The client backs off after four attempts. Also cap repeated online
+    // notifications and misbehaving callers on a sliding server-side window.
+    bridge.retries = bridge.retries.filter(t => now - t < 60_000);
+    if (bridge.retries.length >= 8 || now - (bridge.retries.at(-1) ?? 0) < 500) {
+      this.sendClientJson(bridge, { type:"rtc.fallback", generation:bridge.generation, reason:"retry_denied" });
+      return;
+    }
+    bridge.retries.push(now);
+    bridge.generation++;
+    this.startMedia(bridge);
+  }
+
+  private startMedia(bridge: Bridge): void {
+    const { generation, slot } = bridge;
+    bridge.retryable = false;
+    try {
+      const port = new MediaPort(mediaSettings(slot).port, new URL(slot.wsUrl).hostname, () => {
+        if (bridge.media === port) this.fallback(bridge, "port_unavailable", true);
+      });
+      bridge.media = port;
+      const configure = () => {
+        if (bridge.media === port && !bridge.closed) {
+          this.sendClientJson(bridge, { ...mediaConfig(bridge.id + "-" + generation, slot), generation });
+        }
+      };
+      configure();
+      bridge.credentialsTimer = setInterval(configure, 30 * 60_000);
+      bridge.credentialsTimer.unref();
+      if (generation > 1) {
+        this.sendToAgentNow(bridge, { type: "rtc.retry", generation });
+        bridge.retryTimer = setTimeout(() => {
+          if (bridge.media === port) this.fallback(bridge, "retry_timeout", true);
+        }, 12_000);
+        bridge.retryTimer.unref();
+      }
+    } catch {
+      this.fallback(bridge, "port_unavailable", true);
+    }
+  }
+
+  private fallback(bridge: Bridge, reason: string, notifyAgent: boolean): void {
+    this.stopMedia(bridge);
+    bridge.failures[reason] = (bridge.failures[reason] ?? 0) + 1;
+    bridge.retryable = !["unsupported", "h264_unsupported", "video_rejected", "headed_required"].includes(reason);
+    const event = { type: "rtc.fallback", reason, generation: bridge.generation } as const;
+    if (notifyAgent) this.sendToAgentNow(bridge, event);
+    this.sendClientJson(bridge, event);
+  }
+
   private stopMedia(bridge: Bridge): void {
+    if (bridge.retryTimer) clearTimeout(bridge.retryTimer);
+    bridge.retryTimer = null;
+    bridge.mediaStats = null;
+    bridge.mediaStatsAt = null;
     bridge.media?.close();
     bridge.media = null;
     if (bridge.credentialsTimer) clearInterval(bridge.credentialsTimer);
@@ -485,7 +598,8 @@ export class ConnectionManager {
         targetUserId: bridge.userId,
         targetUsername: bridge.username,
         ip: bridge.remoteAddress,
-        details: { slotId: bridge.slot.id, bridgeId: bridge.id, reason, code },
+        details: { slotId: bridge.slot.id, bridgeId: bridge.id, reason, code,
+          mediaRetries: bridge.generation - 1, mediaFailures: bridge.failures },
       });
     } catch {
       // Audit failure must not prevent cleanup of sockets and timers.
@@ -529,6 +643,7 @@ export class ConnectionManager {
       remoteAddress: bridge.remoteAddress,
       agentReady: bridge.agentReady,
       frameStats: bridge.framePump?.getStats() ?? null,
+      mediaStats: bridge.mediaStats, mediaStatsAt: bridge.mediaStatsAt,
     }));
   }
 
