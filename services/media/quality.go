@@ -81,6 +81,12 @@ func (a *adaptive) degradeReason(m measurements, n network) string {
 		return "delivery"
 	case m.pressure > 1:
 		return "memory"
+	// A slight overrun of the pacing deadline is not a lost video
+	// frame. Preserve text if local throughput already meets the next
+	// profile's rate (allow one frame of jitter per two-second sample).
+	// Memory pressure and network feedback above still take precedence.
+	case (a.level == 1 && m.fps >= 14.5) || (a.level == 2 && m.fps >= 11.5):
+		return ""
 	case m.throttle > 60 && m.drops > 2:
 		return "throttle"
 	case m.encodeMs+m.captureMs > 55 && (a.level == 0 || m.drops > 2):

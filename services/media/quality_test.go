@@ -121,3 +121,25 @@ func TestSustainedLocalMissesAndQuietRecovery(t *testing.T) {
 		t.Fatalf("active recovery: %+v", a)
 	}
 }
+
+func TestNearBudgetDoesNotDownscaleNativeText(t *testing.T) {
+	t.Setenv("WEBRTC_ADAPTIVE_QUALITY", "true")
+	a := adaptive{level: 1}
+	now := time.Now()
+	// A frame a millisecond over its deadline increments the miss counter
+	// even when actual throughput is above the next profile's target.
+	for i := range 12 {
+		a.update(now.Add(time.Duration(i)*2*time.Second),
+			measurements{host: 99, fps: 16.9, captureMs: 7, encodeMs: 33, drops: 7}, network{})
+	}
+	if a.level != 1 {
+		t.Fatalf("healthy 720p throughput needlessly downscaled: %d", a.level)
+	}
+	for i := range 5 {
+		a.update(now.Add(time.Duration(i+12)*2*time.Second),
+			measurements{fps: 16.9}, network{LossPct: 4})
+	}
+	if a.level < 2 {
+		t.Fatal("throughput should not mask packet loss")
+	}
+}
