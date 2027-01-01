@@ -173,3 +173,26 @@ func TestNearBudgetDoesNotDownscaleNativeText(t *testing.T) {
 		t.Fatal("throughput should not mask packet loss")
 	}
 }
+
+func TestBusyHostWithSustainedDelivery(t *testing.T) {
+	t.Setenv("WEBRTC_ADAPTIVE_QUALITY", "true")
+	a := adaptive{}
+	now := time.Now()
+	for i := range 12 {
+		m := measurements{host: 99, fps: 16.5, encodeMs: 36, captureMs: 8, drops: 9}
+		if i < 2 {
+			m = measurements{host: 99, fps: 2, encodeMs: 20}
+		}
+		a.update(now.Add(time.Duration(i)*2*time.Second), m, network{})
+	}
+	if a.level != 0 {
+		t.Fatal("idle or sustained delivery should not shed FPS on host CPU alone")
+	}
+	for i := range 2 {
+		a.update(now.Add(time.Duration(i+12)*2*time.Second),
+			measurements{host: 99, fps: 16.5, throttle: 75, drops: 9}, network{})
+	}
+	if a.level != 1 || a.transition != "throttle" {
+		t.Fatal("local CPU pressure was masked")
+	}
+}

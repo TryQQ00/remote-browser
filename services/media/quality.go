@@ -107,13 +107,18 @@ func (a *adaptive) degradeReason(m measurements, n network) string {
 		return "throttle"
 	case m.encodeMs+m.captureMs > 55 && (a.level == 0 || m.drops > 2):
 		return "encoder"
+	// A frame finishing slightly past its pacing tick also counts as a
+	// deadline miss. With healthy per-slot CPU and sustained delivery
+	// above 15 FPS, reducing the target costs real frames on all slots.
+	case a.level == 0 && m.fps >= 15.5 && m.steal <= 8 && m.throttle <= 60:
+		return ""
 	case m.drops > 5:
 		return "deadlines"
 	// Host totals include other slots and, on a local bench, the receivers.
 	// Shed FPS first. Further cuts need evidence for this sender.
 	case a.level == 0 && m.steal > 8:
 		return "steal"
-	case a.level == 0 && m.host > 87:
+	case a.level == 0 && m.host > 87 && (m.fps == 0 || m.fps > 4):
 		return "host_cpu"
 	default:
 		return ""
