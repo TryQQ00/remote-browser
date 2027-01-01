@@ -47,19 +47,26 @@ describe("latest-frame-wins frame pump", () => {
       lastFrameBytes: 100,
       lastSentAt: pump.getStats().lastSentAt,
       bufferedBytes: 0,
+      pendingFrames: 0,
+      pendingMs: 0,
     });
   });
 
   test("keeps only the newest pending frame and flushes after the socket drains", async () => {
     const sender = new FakeSender();
     sender.buffered = 1_000_000;
-    const pump = new LatestFramePump(sender, { retryMs: 1, minBudgetBytes: 64 * 1024 });
+    let now = 0;
+    const pump = new LatestFramePump(sender, { retryMs: 1, minBudgetBytes: 64 * 1024, now:() => now });
     const stale = frame(200, 1);
     const middle = frame(200, 2);
     const latest = frame(200, 3);
     pump.push(stale);
     pump.push(middle);
+    now += 20;
     pump.push(latest);
+    now += 4;
+    assert.equal(pump.getStats().pendingFrames, 1);
+    assert.equal(pump.getStats().pendingMs, 4);
     assert.equal(sender.frames.length, 0);
     assert.equal(pump.getStats().coalesced, 2);
     assert.equal(pump.getStats().dropped, 0);

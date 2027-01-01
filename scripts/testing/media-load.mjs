@@ -326,7 +326,8 @@ async function observeSenders(admin, phase, seq, start, initial) {
   const fields = ["fps", "bitrateKbps", "width", "height", "level", "targetFps", "targetKbps",
     "cpuPct", "hostCpuPct", "stealPct", "throttlePct", "memoryPressure", "drops",
     "captureMs", "encodeMs", "damageMs", "readMs", "convertMs", "scaleMs", "x264Ms",
-    "pullMs", "sendMs", "activityWaitMs", "captureOpens", "captureCloses", "queueAgeMs", "queueDepth"];
+    "pullMs", "sendMs", "activityWaitMs", "captureOpens", "captureCloses", "queueAgeMs", "queueDepth", "xshmFrames",
+    "bridgeSendMs", "bridgeQueueBytes"];
   const latest = new Map(initial.map(c => [c.slotId, c.mediaStatsAt]));
   for (let second = 1; second <= Math.floor(phaseMs / 1000); second++) {
     await sleep(Math.max(0, start + second * 1000 - Date.now()));
@@ -334,6 +335,7 @@ async function observeSenders(admin, phase, seq, start, initial) {
     for (const w of workers) {
       const { frameStats, mediaStats: stats, mediaStatsAt } = connections.find(c => c.userId === w.uid);
       const item = { slot: w.slot, seq, phase, mode: w.mode, second, bufferedBytes: frameStats?.bufferedBytes,
+        pendingFrames: frameStats?.pendingFrames, pendingMs: frameStats?.pendingMs,
         level: Number.isInteger(stats?.level) ? stats.level : null };
       if (stats && mediaStatsAt && mediaStatsAt !== latest.get(w.slot)) {
         latest.set(w.slot, mediaStatsAt);

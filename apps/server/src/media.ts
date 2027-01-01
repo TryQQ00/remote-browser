@@ -57,6 +57,15 @@ export class MediaPort {
   private readonly socket = createSocket("udp4");
   private readonly peers = new Map<string, { socket: Socket; last: number; ready: boolean }>();
   private ufrag = "";
+  private packets = 0;
+  private maxSendMs = 0;
+  private maxQueueBytes = 0;
+
+  sample() {
+    const stats = { bridgeSendMs: this.maxSendMs, bridgeQueueBytes: this.maxQueueBytes };
+    this.maxSendMs = this.maxQueueBytes = 0;
+    return stats;
+  }
   private closed = false;
   private readonly sweep: NodeJS.Timeout;
 
@@ -79,7 +88,17 @@ export class MediaPort {
       });
       upstream.on("message", data => {
         if (!this.closed && this.peers.get(key)?.socket === upstream) {
-          this.socket.send(data, remote.port, remote.address);
+          // Sample one datagram per 32. This measures local submission
+          // through callback, not packet delivery or one-way network time.
+          if ((this.packets++ & 31) === 0) {
+            const start = performance.now();
+            this.socket.send(data, remote.port, remote.address, (err) => {
+              if (!err) this.maxSendMs = Math.max(this.maxSendMs, performance.now() - start);
+            });
+            this.maxQueueBytes = Math.max(this.maxQueueBytes, this.socket.getSendQueueSize());
+          } else {
+            this.socket.send(data, remote.port, remote.address);
+          }
         }
       });
       const mapping = { socket: upstream, last: Date.now(), ready: false };

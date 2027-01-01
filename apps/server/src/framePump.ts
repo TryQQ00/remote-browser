@@ -25,6 +25,8 @@ export interface FramePumpStats {
   lastFrameBytes: number;
   lastSentAt: number | null;
   bufferedBytes: number;
+  pendingFrames: number;
+  pendingMs: number;
 }
 
 /**
@@ -48,6 +50,7 @@ export class LatestFramePump {
   private readonly now: () => number;
   private readonly setTimer: (callback: () => void, delayMs: number) => NodeJS.Timeout;
   private readonly clearTimer: (timer: NodeJS.Timeout) => void;
+  private enqueuedAt = 0;
   private readonly stats: FramePumpStats = {
     received: 0,
     sent: 0,
@@ -58,6 +61,8 @@ export class LatestFramePump {
     lastFrameBytes: 0,
     lastSentAt: null,
     bufferedBytes: 0,
+    pendingFrames: 0,
+    pendingMs: 0,
   };
 
   constructor(
@@ -81,12 +86,14 @@ export class LatestFramePump {
       return;
     }
     if (this.pending) {
+      this.enqueuedAt = this.now();
       this.pending = frame;
       this.stats.coalesced += 1;
       this.schedule();
       return;
     }
     if (this.shouldQueue(frame)) {
+      this.enqueuedAt = this.now();
       this.pending = frame;
       this.schedule();
       return;
@@ -106,7 +113,11 @@ export class LatestFramePump {
   }
 
   getStats(): FramePumpStats {
-    return { ...this.stats, bufferedBytes: this.sender.bufferedAmount() };
+    return {
+      ...this.stats, bufferedBytes: this.sender.bufferedAmount(),
+      pendingFrames: this.pending ? 1 : 0,
+      pendingMs: this.pending ? Math.max(0, this.now() - this.enqueuedAt) : 0,
+    };
   }
 
   private budgetFor(frameBytes: number): number {

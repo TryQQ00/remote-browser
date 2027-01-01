@@ -25,7 +25,7 @@ import { LatestFramePump, type FramePumpStats } from "./framePump.js";
 import { WorkspaceCapacity } from "./capacity.js";
 import { MediaPort, mediaConfig, mediaSettings } from "./media.js";
 
-type MediaStats = Extract<AgentEvent, { type: "rtc.stats" }>;
+type MediaStats = Extract<AgentEvent, { type: "rtc.stats" }> & ReturnType<MediaPort["sample"]>;
 interface Bridge {
   generation: number;
   mediaStats: MediaStats | null;
@@ -233,7 +233,7 @@ export class ConnectionManager {
         if (!bridge.media || (event.generation ?? 1) !== bridge.generation) return;
         event.generation = bridge.generation;
         if (event.type === "rtc.stats") {
-          bridge.mediaStats = event;
+          bridge.mediaStats = { ...event, ...bridge.media.sample() };
           bridge.mediaStatsAt = Date.now();
           if (!bridge.admin) return;
         }

@@ -161,6 +161,8 @@ def report(folder, host, viewer):
                                           key=lambda s: s["unique"])[:3]],
             encoder=encoder_stats or None, transitions=dict(Counter(v["transition"] for v in encoders
                                                                      if v.get("transition"))),
+            jpegPending=stats(s.get("pendingFrames") for s in snapshots),
+            jpegPendingMs=stats(s.get("pendingMs") for s in snapshots),
             serverBufferedBytes=stats(s.get("bufferedBytes") for s in snapshots),
             handlingMs=stats(v for s in seconds for v in s.get("handlingMs", [])),
             sendToDisplayMs=stats(v for s in seconds for v in s.get("sendMs", [])),

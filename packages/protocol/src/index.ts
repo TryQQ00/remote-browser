@@ -70,6 +70,7 @@ export const mediaStatsSchema = z.object({
   cpuPct: metric, fps: metric, bitrateKbps: metric, width: metric, height: metric,
   captureMs: metric, encodeMs: metric, drops: metric, throttlePct: metric,
   hostCpuPct: metric, stealPct: metric, memoryPressure: metric,
+  queueDepth: metric.optional(), queueAgeMs: metric.optional(), xshmFrames: metric.optional(),
   damageMs: metric.optional(), readMs: metric.optional(), convertMs: metric.optional(),
   scaleMs: metric.optional(), x264Ms: metric.optional(), pullMs: metric.optional(),
   sendMs: metric.optional(), activityWaitMs: metric.optional(), captureOpens: metric.optional(),
