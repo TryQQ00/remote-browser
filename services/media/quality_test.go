@@ -68,19 +68,49 @@ func TestAdaptiveDecisionAndTargetReportedOnce(t *testing.T) {
 			if a.level != 0 {
 				t.Fatal("adapted after one sample")
 			}
+			var delivered deliveredProfile
+			encoding := a
 			a.update(now.Add(2*time.Second), tc.m, tc.n)
-			event := tc.m.event(a.profile("balanced", g))
-			a.annotate(event)
+			// The old frame completes after the decision. A pause follows.
+			delivered.sent(encoding.profile("balanced", g), encoding)
+			for range 2 {
+				event := delivered.event(measurements{})
+				if event["level"] != 0 || event["targetFps"] != 18 || event["transition"] != nil {
+					t.Fatalf("premature transition %+v", event)
+				}
+			}
+			delivered.sent(a.profile("balanced", g), a)
+			event := delivered.event(tc.m)
 			if event["transition"] != tc.reason || event["level"] != 1 || event["targetFps"] != 15 || event["targetKbps"] != 1476 {
 				t.Fatalf("bad transition %+v", event)
 			}
-			event = tc.m.event(a.profile("balanced", g))
-			a.annotate(event)
+			delivered.sent(a.profile("balanced", g), a)
+			event = delivered.event(tc.m)
 			if _, duplicate := event["transition"]; duplicate {
 				t.Fatal("transition reported twice")
 			}
 		})
 	}
+}
+
+func TestDeliveryWaitCountsOnlyCompletedFramesBehindCommands(t *testing.T) {
+	now := time.Now()
+	s := deliveryStats{commandsThrough: now}
+	check := func(depth int, age float64) {
+		t.Helper()
+		event := map[string]any{}
+		s.sample(event)
+		if event["queueDepth"] != depth || event["queueAgeMs"] != age {
+			t.Fatalf("unexpected queue stats %+v", event)
+		}
+	}
+	s.sent(frameResult{})
+	s.sent(frameResult{n: 1, completed: now.Add(time.Millisecond)})
+	check(0, 0)
+	s.sent(frameResult{n: 1, completed: now.Add(-3 * time.Millisecond)})
+	s.sent(frameResult{n: 1, completed: now.Add(-time.Millisecond)})
+	check(1, 3)
+	check(0, 0)
 }
 
 func TestSustainedLocalMissesAndQuietRecovery(t *testing.T) {

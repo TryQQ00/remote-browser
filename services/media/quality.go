@@ -25,13 +25,29 @@ type adaptive struct {
 	transition              string
 }
 
-// Attach the decision once, to the first interval on its new profile.
-func (a *adaptive) annotate(event map[string]any) {
-	event["level"] = a.level
-	if a.transition != "" {
-		event["transition"] = a.transition
-		a.transition = ""
+// A decision can precede a pause, or arrive while an older AU is encoding.
+// Only report a profile once a frame using it has actually been sent.
+type deliveredProfile struct {
+	profile
+	level      int
+	transition string
+}
+
+func (d *deliveredProfile) sent(p profile, encoding adaptive) {
+	d.profile = p
+	if d.level != encoding.level {
+		d.level, d.transition = encoding.level, encoding.transition
 	}
+}
+
+func (d *deliveredProfile) event(m measurements) map[string]any {
+	event := m.event(d.profile)
+	event["level"] = d.level
+	if d.transition != "" {
+		event["transition"] = d.transition
+		d.transition = ""
+	}
+	return event
 }
 
 // Reduce frequency first, preserving native glyphs. Persistent congestion

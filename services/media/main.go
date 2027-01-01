@@ -24,6 +24,28 @@ type command struct {
 	network
 }
 
+type deliveryStats struct {
+	commandsThrough time.Time
+	maxAge          time.Duration
+}
+
+func (s *deliveryStats) sent(f frameResult) {
+	// Only a command completed after the AU became ready can delay it.
+	// Exclude time spent scheduling the sender after the last command.
+	if f.n > 0 && s.commandsThrough.After(f.completed) {
+		s.maxAge = max(s.maxAge, s.commandsThrough.Sub(f.completed))
+	}
+}
+
+func (s *deliveryStats) sample(event map[string]any) {
+	event["queueDepth"] = 0
+	if s.maxAge > 0 {
+		event["queueDepth"] = 1
+	}
+	event["queueAgeMs"] = float64(s.maxAge) / float64(time.Millisecond)
+	s.maxAge = 0
+}
+
 func readCommands(input io.Reader) <-chan command {
 	out := make(chan command)
 	go func() {
@@ -64,13 +86,13 @@ func run(commands <-chan command, emit emitFunc) string {
 	}
 
 	var e encoder
-	var control adaptive
+	var control, encoding adaptive
+	var delivered deliveredProfile
 	var feedback network
 	var lastFrame, lastPLI, lastNetwork, unavailable time.Time
 	var activity time.Time
 	var stages stageStats
-	var maxQueueAge time.Duration
-	var queued int
+	var delivery deliveryStats
 	start := time.Now()
 	paused := false
 	var meter = interval{prev: readCounters()}
@@ -107,6 +129,9 @@ func run(commands <-chan command, emit emitFunc) string {
 	}
 
 	handle := func(msg command) string {
+		if busy {
+			defer func() { delivery.commandsThrough = time.Now() }()
+		}
 		switch msg.Cmd {
 		case "answer":
 			if err = p.answer(msg.SDP); err != nil {
@@ -173,14 +198,9 @@ func run(commands <-chan command, emit emitFunc) string {
 			}
 		case now := <-stats.C:
 			m := meter.sample()
-			statsEvent := m.event(e.config)
-			control.annotate(statsEvent)
+			statsEvent := delivered.event(m)
 			stages.sample(statsEvent)
-			// A completed AU has exactly one delivery slot. Count only an
-			// actual wait behind commands, excluding native capture/encoding.
-			statsEvent["queueDepth"] = max(queued, len(done))
-			statsEvent["queueAgeMs"] = float64(maxQueueAge) / float64(time.Millisecond)
-			maxQueueAge, queued = 0, 0
+			delivery.sample(statsEvent)
 			statsEvent["captureOpens"], statsEvent["captureCloses"] = e.opens, e.closes
 			emit(statsEvent)
 			if now.Sub(lastNetwork) > 8*time.Second {
@@ -219,6 +239,7 @@ func run(commands <-chan command, emit emitFunc) string {
 			if !activity.IsZero() {
 				deadline = activity.Add(time.Second / time.Duration(config.fps))
 			}
+			encoding = control
 			busy = true
 			go func() { done <- e.next(start, deadline, force) }()
 		case f := <-done:
@@ -226,7 +247,6 @@ func run(commands <-chan command, emit emitFunc) string {
 			// If both channels are ready, apply control before delivery.
 			select {
 			case msg, ok := <-commands:
-				queued = 1
 				done <- f
 				if !ok || msg.Cmd == "stop" {
 					return ""
@@ -270,10 +290,11 @@ func run(commands <-chan command, emit emitFunc) string {
 				frame.Reset(0)
 				continue
 			}
-			maxQueueAge = max(maxQueueAge, time.Since(f.completed))
 			if err = f.send(f.at.Sub(start), p.write); err != nil {
 				return "frame_failed"
 			}
+			delivered.sent(e.config, encoding)
+			delivery.sent(f)
 			var wait time.Duration
 			if !activity.IsZero() && !f.at.Before(activity) {
 				wait = f.at.Sub(activity)
