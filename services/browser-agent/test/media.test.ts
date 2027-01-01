@@ -30,3 +30,31 @@ test("sender teardown prevents late commands from reopening the stream", () => {
   sender.handle({ type: "rtc.fallback", reason: "timeout" });
   sender.close();
 });
+
+test("repeat show of the same target keeps one encoder, a real switch rechecks the crop", async () => {
+  const commands: string[] = [];
+  let measured = 0;
+  const cdp = { send: async (method: string) => {
+    const bounds = { width: 1400, height: 900, windowState: "normal" };
+    switch (method) {
+      case "Browser.getWindowForTarget": measured++; return { windowId: 1, bounds };
+      case "Browser.getWindowBounds": return { bounds };
+      case "Page.getFrameTree": return { frameTree: { frame: { id: "1" } } };
+      case "Page.createIsolatedWorld": return { executionContextId: 1 };
+      case "Runtime.evaluate": return { result: { value: [1400,900,1392,808,1] } };
+      case "Page.getLayoutMetrics": return { cssLayoutViewport: { clientWidth:1280, clientHeight:720 } };
+    }
+  } };
+  const sender = new VideoSender(() => {}, () => assert.fail("unexpected failure"));
+  Object.assign(sender, { child: { stdin: { writable:true, write:(line: string)=>commands.push(JSON.parse(line).cmd) } } });
+  const show = (source = cdp, width = 1280) => sender.show(source as never, 42, { width, height:720 }, "balanced");
+  await show();
+  await show();
+  assert.equal(measured, 1);
+  sender.pause();
+  await show();
+  await show(cdp, 1240);
+  await show({...cdp}, 1240);
+  assert.equal(measured, 4);
+  assert.equal(commands.filter(cmd => cmd === "resize").length, 4);
+});

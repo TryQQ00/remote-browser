@@ -18,7 +18,7 @@ const listener = net.createServer(socket => {
 });
 listener.listen(3100);
 await once(listener, "listening");
-const child = spawn(process.execPath, ["scripts/testing/media-load.mjs"], {
+const child = spawn(process.execPath, [process.env.LOAD_NAV === "1" ? "scripts/testing/slow-navigation.mjs" : "scripts/testing/media-load.mjs"], {
   stdio: "inherit", env: { ...process.env, E2E_BROWSER_CHANNEL: "chrome", LOAD_EDGE: target },
 });
 child.on("exit", code => {

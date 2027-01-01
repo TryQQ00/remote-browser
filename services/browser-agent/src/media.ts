@@ -61,6 +61,7 @@ export class VideoSender {
   private lastRestart = 0;
   private timer: NodeJS.Timeout | null = null;
   private generation = 0;
+  private source?: Size & { cdp: CDPSession; pid: number };
 
   constructor(
     private readonly send: (event: AgentEvent) => void,
@@ -119,12 +120,16 @@ export class VideoSender {
   }
 
   pause() {
+    this.source = undefined;
     this.generation++;
     this.write("pause");
   }
 
   async show(cdp: CDPSession, pid: number | undefined, viewport: Size, quality: StreamQuality) {
     if (this.closed) return;
+    const source = this.source;
+    if (source && source.cdp === cdp && source.pid === pid &&
+        source.width === viewport.width && source.height === viewport.height) return;
     this.pause();
     const current = this.generation;
     try {
@@ -135,6 +140,7 @@ export class VideoSender {
       if (!metrics.cssLayoutViewport.clientWidth || !metrics.cssLayoutViewport.clientHeight) throw Error();
       const start = !this.child;
       if (start) this.launch();
+      this.source = { cdp, pid, ...viewport };
       this.write(start ? "start" : "resize", { pid, ...geometry, quality });
     } catch {
       if (current === this.generation) this.failure("window_geometry");
@@ -152,7 +158,7 @@ export class VideoSender {
         this.deadline(15_000);
         this.write("restart");
         break;
-      case "rtc.fallback": this.failure("client_fallback"); break;
+      case "rtc.fallback": this.failure(message.reason); break;
       case "stream": this.write("quality", { quality: message.quality }); break;
       default:
         if (Date.now() - this.lastActivity > 120) {

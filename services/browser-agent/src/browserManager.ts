@@ -223,7 +223,15 @@ function isMoveMessage(message: ClientMessage): boolean {
   );
 }
 
+interface InputTarget {
+  tab: TabState | null;
+  document: number;
+}
+
 interface ClientSession {
+  pendingTarget: InputTarget | null;
+  resize: Extract<ClientMessage, { type: "resize" }> | null;
+  heldKeys: Map<string, { tab: TabState; key: string; code: string; vk: number }>;
   video: VideoSender | null;
   id: string;
   ws: WebSocket;
@@ -237,7 +245,7 @@ interface ClientSession {
   preReady: ClientMessage[];
   queue: Promise<void>;
   framePump: LatestFramePump | null;
-  pendingMove: ClientMessage | null;
+  pendingMove: (() => void) | null;
   moveTimer: NodeJS.Timeout | null;
 }
 
@@ -249,6 +257,8 @@ interface WorkspaceInfo {
 }
 
 interface TabState {
+  navigation: number;
+  document: number;
   id: string;
   page: Page;
   cdp: CDPSession;
@@ -382,6 +392,9 @@ export class BrowserManager {
       }
       session = {
         video: null,
+        pendingTarget: null,
+        resize: null,
+        heldKeys: new Map(),
         id: randomUUID(),
         ws,
         workspaceId: parsed.data.workspaceId,
@@ -488,14 +501,15 @@ export class BrowserManager {
       return;
     }
     if (isMoveMessage(message)) {
-      session.pendingMove = message;
+      const target = session.pendingTarget ?? this.target(this.activeTabInternal());
+      session.pendingMove = () => this.queueCommand(session, message, target);
       if (!session.moveTimer) {
         session.moveTimer = setTimeout(() => {
           session.moveTimer = null;
           const pending = session.pendingMove;
           session.pendingMove = null;
           if (pending) {
-            this.enqueueClientCommand(session, () => this.handleCommand(session, pending));
+            pending();
           }
         }, 4);
       }
@@ -508,7 +522,7 @@ export class BrowserManager {
       }
       const pending = session.pendingMove;
       session.pendingMove = null;
-      this.enqueueClientCommand(session, () => this.handleCommand(session, pending));
+      pending();
     }
     if (message.type === "filechooser.select") {
       // File transfer can take seconds and must not block input events.
@@ -517,7 +531,62 @@ export class BrowserManager {
       });
       return;
     }
-    this.enqueueClientCommand(session, () => this.handleCommand(session, message));
+    this.queueCommand(session, message);
+  }
+
+  private target(tab: TabState | null): InputTarget {
+    return { tab, document: tab?.document ?? -1 };
+  }
+
+  private queueCommand(session: ClientSession, message: ClientMessage, moveTarget?: InputTarget): void {
+    // Capture the intended document before waiting for earlier input. Commands
+    // behind a tab operation share its destination, never the old active tab.
+    const target = moveTarget ?? session.pendingTarget ?? this.target(this.activeTabInternal());
+    const changesTab = message.type === "tab.switch" || message.type === "tab.new" || message.type === "tab.close";
+    const destination = changesTab
+      ? this.target(message.type === "tab.switch" ? this.tabs.get(message.tabId) ?? null : null)
+      : null;
+    if (destination) session.pendingTarget = destination;
+    if (message.type === "resize" && session.resize) {
+      Object.assign(session.resize, message);
+      return;
+    }
+    session.resize = message.type === "resize" ? message : null;
+    this.enqueueClientCommand(session, async () => {
+      if (message === session.resize) session.resize = null;
+      if (message.type === "key" && message.action === "up") {
+        await this.releaseKey(session, message.code || message.key, modifierMask({ ...message.modifiers, meta: false }));
+        return;
+      }
+      if (["mouse", "touch", "key", "insertText", "clipboard.copy", "clipboard.cut", "clipboard.paste",
+        "navigate", "history"].includes(message.type) &&
+        (!target.tab || target.tab.removed || target.tab !== this.activeTabInternal() ||
+          target.document !== target.tab.document)) return;
+      try {
+        await this.handleCommand(session, message);
+        if (destination && message.type !== "tab.switch") {
+          Object.assign(destination, this.target(this.activeTabInternal()));
+        }
+      } finally {
+        if (destination && destination === session.pendingTarget) session.pendingTarget = null;
+      }
+    });
+  }
+
+  private async releaseKey(session: ClientSession, id: string, modifiers = 0): Promise<void> {
+    const held = session.heldKeys.get(id);
+    if (!held) return;
+    session.heldKeys.delete(id);
+    if (!held.tab.removed) {
+      await held.tab.cdp.send("Input.dispatchKeyEvent", {
+        type: "keyUp", key: held.key, code: held.code, modifiers,
+        windowsVirtualKeyCode: held.vk, nativeVirtualKeyCode: held.vk,
+      }).catch(() => undefined);
+    }
+  }
+
+  private releaseKeys(session: ClientSession): void {
+    for (const id of session.heldKeys.keys()) void this.releaseKey(session, id);
   }
 
   private enqueueClientCommand(session: ClientSession, task: () => Promise<void>): void {
@@ -545,6 +614,7 @@ export class BrowserManager {
     if (session.ws.readyState !== WebSocket.OPEN) return;
     const previous = this.client;
     if (previous && previous !== session) {
+      this.releaseKeys(previous);
       previous.video?.close();
       previous.ready = false;
       try {
@@ -646,7 +716,7 @@ export class BrowserManager {
           await this.sendScreenshotInternal(tab);
         });
         if (launched && !this.suppressStartUrlForNextLaunch) {
-          await this.navigateStartUrl(session);
+          this.navigateStartUrl(session);
         }
       })
       .catch((error: unknown) => this.handleCommandError(session, error));
@@ -670,13 +740,14 @@ export class BrowserManager {
           this.sendError(session, "file_unavailable", "Не удалось передать файл в браузер");
         });
       } else {
-        this.enqueueClientCommand(session, () => this.handleCommand(session, message));
+        this.queueCommand(session, message);
       }
     }
   }
 
   private handleClientDisconnected(session: ClientSession): void {
     if (this.client !== session) return;
+    this.releaseKeys(session);
     this.client = null;
     session.ready = false;
     session.preReady = [];
@@ -1084,6 +1155,8 @@ export class BrowserManager {
       return null;
     }
     const tab: TabState = {
+      document: 0,
+      navigation: 0,
       id: randomUUID(),
       page,
       cdp,
@@ -1107,6 +1180,7 @@ export class BrowserManager {
     page.on("framenavigated", (frame) => {
       if (tab.removed) return;
       if (frame === page.mainFrame()) {
+        tab.document++;
         tab.url = clampString(page.url(), 4096);
         this.scheduleEmitTabs();
         this.schedulePersistTabs();
@@ -1269,6 +1343,7 @@ export class BrowserManager {
       // progress is unnecessary and can stall the mutation queue.
       return;
     }
+    if (this.client) this.releaseKeys(this.client);
     this.previousActiveTabId = previous;
     this.client?.video?.pause();
     const previousTab = previous ? this.tabs.get(previous) : undefined;
@@ -1303,6 +1378,7 @@ export class BrowserManager {
 
   private async removeTabInternal(tab: TabState, pageAlreadyClosed: boolean): Promise<void> {
     if (tab.removed) return;
+    if (tab.active && this.client) this.releaseKeys(this.client);
     if (tab.active) this.client?.video?.pause();
     tab.removed = true;
     if (tab.screencastActive) {
@@ -1606,6 +1682,7 @@ export class BrowserManager {
           text = "\r";
         }
         const windowsVirtualKeyCode = keyCode || codeFallbackVk(code);
+        session.heldKeys.set(message.code || message.key, { tab, key, code, vk: windowsVirtualKeyCode });
         await tab.cdp.send("Input.dispatchKeyEvent", {
           type: message.action === "up" ? "keyUp" : text ? "keyDown" : "rawKeyDown",
           key,
@@ -1669,59 +1746,22 @@ export class BrowserManager {
       }
       case "navigate": {
         const tab = this.activeTabInternal();
-        if (!tab) return;
-        const url = normalizeNavigationUrl(message.url);
-        try {
-          await tab.page.goto(url, { waitUntil: "commit", timeout: 20_000 });
-        } catch {
-          this.sendError(session, "navigation_failed", "Не удалось открыть страницу");
-        }
-        await this.refreshTabsMetadata();
-        this.scheduleEmitTabs();
-        this.scheduleFocusRefresh(tab, 80);
+        if (tab) this.navigate(session, tab, normalizeNavigationUrl(message.url));
         return;
       }
       case "history": {
         const tab = this.activeTabInternal();
-        if (!tab) return;
-        try {
-          if (message.action === "back") {
-            await tab.page.goBack({ waitUntil: "commit", timeout: 20_000 });
-          } else if (message.action === "forward") {
-            await tab.page.goForward({ waitUntil: "commit", timeout: 20_000 });
-          } else {
-            await tab.page.reload({ waitUntil: "commit", timeout: 20_000 });
-          }
-        } catch {
-          this.sendError(session, "navigation_failed", "Не удалось выполнить переход");
-        }
-        await this.refreshTabsMetadata();
-        this.scheduleEmitTabs();
-        this.scheduleFocusRefresh(tab, 80);
+        if (tab) this.navigate(session, tab, null, message.action);
         return;
       }
       case "tab.new": {
-        let url: string | null = null;
-        if (message.url) {
-          url = normalizeNavigationUrl(message.url);
-        }
-        await this.enqueueMutation(async () => {
-          if (!this.context) return;
+        const url = message.url ? normalizeNavigationUrl(message.url) : null;
+        const tab = await this.enqueueMutation(async () => {
+          if (!this.context || this.client !== session) return null;
           const page = await this.context.newPage();
-          await this.attachPageInternal(page, true);
+          return this.attachPageInternal(page, true);
         });
-        if (url) {
-          const tab = this.activeTabInternal();
-          if (tab) {
-            try {
-              await tab.page.goto(url, { waitUntil: "commit", timeout: 20_000 });
-            } catch {
-              this.sendError(session, "navigation_failed", "Не удалось открыть страницу");
-            }
-            this.scheduleFocusRefresh(tab, 80);
-          }
-        }
-        await this.refreshTabsMetadata();
+        if (tab && url && this.client === session) this.navigate(session, tab, url);
         this.emitTabs();
         return;
       }
@@ -1757,6 +1797,7 @@ export class BrowserManager {
         return;
       }
       case "visibility": {
+        if (session.hidden === message.hidden) return;
         session.hidden = message.hidden;
         if (session.video) {
           if (session.hidden) session.video.pause();
@@ -1789,22 +1830,36 @@ export class BrowserManager {
     }
   }
 
-  private async navigateStartUrl(session: ClientSession): Promise<void> {
+  private navigateStartUrl(session: ClientSession): void {
     const tab = this.activeTabInternal();
     if (!tab) return;
-    let url: string;
     try {
-      url = normalizeNavigationUrl(session.startUrl);
-    } catch {
-      return;
-    }
-    try {
-      await tab.page.goto(url, { waitUntil: "commit", timeout: 20_000 });
-    } catch {
-      this.sendError(session, "navigation_failed", "Не удалось открыть стартовую страницу");
-    }
-    await this.refreshTabsMetadata();
-    this.emitTabs();
+      this.navigate(session, tab, normalizeNavigationUrl(session.startUrl));
+    } catch { /* start URL is optional */ }
+  }
+
+  private navigate(session: ClientSession, tab: TabState, url: string | null, action?: "back" | "forward" | "reload"): void {
+    const attempt = ++tab.navigation;
+    const document = tab.document;
+    const current = () => this.client === session && session.ready && !tab.removed &&
+      this.tabs.get(tab.id) === tab && attempt === tab.navigation && !tab.page.isClosed();
+    // Start in order, settle off the input queue. A superseded operation
+    // cannot activate a tab, replace metadata, or report a stale error.
+    const options = { waitUntil: "commit", timeout: 20_000 } as const;
+    const commit = url !== null ? tab.page.goto(url, options)
+      : action === "back" ? tab.page.goBack(options)
+      : action === "forward" ? tab.page.goForward(options)
+      : tab.page.reload(options);
+    void commit.then(() => {
+      if (!current()) return;
+      this.scheduleEmitTabs();
+      if (tab.active) this.scheduleFocusRefresh(tab, 80);
+      void this.pollTabTitles().catch(() => undefined);
+    }, () => {
+      if (current() && tab.document === document && tab.active) {
+        this.sendError(session, "navigation_failed", "Не удалось открыть страницу");
+      }
+    });
   }
 
   private async dispatchShortcut(tab: TabState, letter: string, keyCode: number): Promise<void> {
@@ -1909,11 +1964,14 @@ export class BrowserManager {
       await tab.cdp.send("Input.insertText", { text });
       return;
     }
+    const document = tab.document;
+    const valid = () => this.client === session && this.activeTabInternal() === tab && tab.document === document;
     let clipboardSet = false;
     try {
       await tab.page.bringToFront();
       for (const frame of tab.page.frames()) {
         try {
+          if (!valid()) return;
           const ok = await frame.evaluate(async (value) => {
             if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") return false;
             await navigator.clipboard.writeText(value);
@@ -1927,6 +1985,7 @@ export class BrowserManager {
           // Try the next frame.
         }
       }
+      if (!valid()) return;
       if (clipboardSet) {
         await this.dispatchShortcut(tab, "v", 86);
       } else {
