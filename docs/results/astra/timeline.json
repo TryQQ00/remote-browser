@@ -1,0 +1,2489 @@
+{
+  "ext-old": {
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 1,
+        "event": "rtc.config",
+        "direction": "receive"
+      },
+      {
+        "ms": 177,
+        "event": "peer"
+      },
+      {
+        "ms": 178,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 188,
+        "event": "rtc.offer",
+        "direction": "receive"
+      },
+      {
+        "ms": 225,
+        "event": "rtc.answer",
+        "direction": "send"
+      },
+      {
+        "ms": 779,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 780,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 1010,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 2583,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 3385,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "2": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 2,
+        "event": "rtc.config",
+        "direction": "receive"
+      },
+      {
+        "ms": 5,
+        "event": "peer"
+      },
+      {
+        "ms": 6,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 240,
+        "event": "rtc.offer",
+        "direction": "receive"
+      },
+      {
+        "ms": 244,
+        "event": "rtc.answer",
+        "direction": "send"
+      },
+      {
+        "ms": 5005,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 5006,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 5893,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 6007,
+        "event": "rtc.restart",
+        "direction": "send"
+      },
+      {
+        "ms": 6010,
+        "event": "playback",
+        "phase": "restarting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 6704,
+        "event": "rtc.offer",
+        "direction": "receive"
+      },
+      {
+        "ms": 6709,
+        "event": "rtc.answer",
+        "direction": "send"
+      },
+      {
+        "ms": 12515,
+        "event": "rtc.fallback",
+        "reason": "first_frame_timeout",
+        "direction": "send"
+      },
+      {
+        "ms": 12518,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "websocket"
+      },
+      {
+        "ms": 13071,
+        "event": "rtc.fallback",
+        "reason": "client_fallback",
+        "direction": "receive"
+      },
+      {
+        "ms": 14483,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "websocket"
+      }
+    ]
+  },
+  "ext-old-clear": {
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 1,
+        "event": "rtc.config",
+        "direction": "receive"
+      },
+      {
+        "ms": 179,
+        "event": "peer"
+      },
+      {
+        "ms": 181,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 182,
+        "event": "rtc.offer",
+        "direction": "receive"
+      },
+      {
+        "ms": 227,
+        "event": "rtc.answer",
+        "direction": "send"
+      },
+      {
+        "ms": 798,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 800,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 951,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 2608,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 3540,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "2": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 2,
+        "event": "rtc.config",
+        "direction": "receive"
+      },
+      {
+        "ms": 6,
+        "event": "peer"
+      },
+      {
+        "ms": 16,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 364,
+        "event": "rtc.offer",
+        "direction": "receive"
+      },
+      {
+        "ms": 450,
+        "event": "rtc.answer",
+        "direction": "send"
+      },
+      {
+        "ms": 1033,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 1034,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 1743,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 4883,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 5181,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "3": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 1,
+        "event": "rtc.config",
+        "direction": "receive"
+      },
+      {
+        "ms": 25,
+        "event": "peer"
+      },
+      {
+        "ms": 26,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 291,
+        "event": "rtc.offer",
+        "direction": "receive"
+      },
+      {
+        "ms": 339,
+        "event": "rtc.answer",
+        "direction": "send"
+      },
+      {
+        "ms": 6026,
+        "event": "rtc.restart",
+        "direction": "send"
+      },
+      {
+        "ms": 6028,
+        "event": "playback",
+        "phase": "restarting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 6813,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 6813,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 7632,
+        "event": "rtc.offer",
+        "direction": "receive"
+      },
+      {
+        "ms": 7635,
+        "event": "rtc.answer",
+        "direction": "send"
+      },
+      {
+        "ms": 8716,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 9212,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 9490,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ]
+  },
+  "ext-live-clear": {
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 1,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 156,
+        "event": "peer"
+      },
+      {
+        "ms": 158,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 189,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 222,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 811,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 812,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 971,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 3706,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 4374,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "2": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 3,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 15,
+        "event": "peer"
+      },
+      {
+        "ms": 18,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 18,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 24,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 521,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 521,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 666,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 2223,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 4065,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "3": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 4,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 12,
+        "event": "peer"
+      },
+      {
+        "ms": 14,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 335,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 348,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 918,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 919,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 2196,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 5484,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 6015,
+        "event": "rtc.restart",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 6018,
+        "event": "playback",
+        "phase": "restarting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 8520,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 8524,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 9702,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ]
+  },
+  "ext-check": {
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 11,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 128,
+        "event": "peer"
+      },
+      {
+        "ms": 130,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 174,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 178,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 834,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 835,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 1143,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 4475,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 6130,
+        "event": "rtc.restart",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 6133,
+        "event": "playback",
+        "phase": "restarting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 6277,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 6281,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 7488,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 11506,
+        "event": "ice",
+        "phase": "disconnected"
+      },
+      {
+        "ms": 11506,
+        "event": "connection",
+        "phase": "disconnected"
+      },
+      {
+        "ms": 11647,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 11647,
+        "event": "connection",
+        "phase": "connected"
+      }
+    ],
+    "2": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 4,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 14,
+        "event": "peer"
+      },
+      {
+        "ms": 17,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 176,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 187,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 805,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 806,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 1926,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 5245,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 5479,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "3": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 3,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 11,
+        "event": "peer"
+      },
+      {
+        "ms": 18,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 307,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 319,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 991,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 992,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 1149,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 3089,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 3247,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ]
+  },
+  "followup": {
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 1,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 163,
+        "event": "peer"
+      },
+      {
+        "ms": 165,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 166,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 215,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 886,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 887,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 1165,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 4336,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 5884,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "2": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 4,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 12,
+        "event": "peer"
+      },
+      {
+        "ms": 19,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 266,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 280,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 995,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 996,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 1182,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 2793,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 3094,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "3": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 3,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 12,
+        "event": "peer"
+      },
+      {
+        "ms": 13,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 1544,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 1559,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 2117,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 2118,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 2280,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 3866,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 4268,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ]
+  },
+  "old-tcp": {
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 5,
+        "event": "rtc.config",
+        "direction": "receive"
+      },
+      {
+        "ms": 12,
+        "event": "peer"
+      },
+      {
+        "ms": 27,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 293,
+        "event": "rtc.offer",
+        "direction": "receive"
+      },
+      {
+        "ms": 311,
+        "event": "rtc.answer",
+        "direction": "send"
+      },
+      {
+        "ms": 376,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 378,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 380,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 436,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 2729,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "2": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 5,
+        "event": "rtc.config",
+        "direction": "receive"
+      },
+      {
+        "ms": 21,
+        "event": "peer"
+      },
+      {
+        "ms": 34,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 287,
+        "event": "rtc.offer",
+        "direction": "receive"
+      },
+      {
+        "ms": 314,
+        "event": "rtc.answer",
+        "direction": "send"
+      },
+      {
+        "ms": 370,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 371,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 387,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 498,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 2154,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "3": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 14,
+        "event": "rtc.config",
+        "direction": "receive"
+      },
+      {
+        "ms": 30,
+        "event": "peer"
+      },
+      {
+        "ms": 48,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 446,
+        "event": "rtc.offer",
+        "direction": "receive"
+      },
+      {
+        "ms": 485,
+        "event": "rtc.answer",
+        "direction": "send"
+      },
+      {
+        "ms": 559,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 560,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 578,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 628,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 2747,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ]
+  },
+  "rc-tcp": {
+    "2": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 1,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 13,
+        "event": "peer"
+      },
+      {
+        "ms": 22,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 134,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 155,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 220,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 222,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 225,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 289,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 412,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 5,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 19,
+        "event": "peer"
+      },
+      {
+        "ms": 22,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 101,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 122,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 188,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 189,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 197,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 250,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 418,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "3": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 4,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 20,
+        "event": "peer"
+      },
+      {
+        "ms": 24,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 128,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 148,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 215,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 217,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 226,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 284,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 449,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ]
+  },
+  "rc-outage-restart": {
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 11,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 30,
+        "event": "peer"
+      },
+      {
+        "ms": 34,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 203,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 225,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 230,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 231,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 238,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 302,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 823,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 10531,
+        "event": "rtc.restart",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 10534,
+        "event": "playback",
+        "phase": "restarting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 10541,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 10548,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 10818,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ]
+  },
+  "rc-outage-fallback": {
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 8,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 16,
+        "event": "peer"
+      },
+      {
+        "ms": 37,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 124,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 140,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 145,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 147,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 200,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 214,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 445,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 9517,
+        "event": "rtc.restart",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 9522,
+        "event": "playback",
+        "phase": "restarting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 9534,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 9549,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 9848,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ]
+  },
+  "both-outage-restart": {
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 4,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 12,
+        "event": "peer"
+      },
+      {
+        "ms": 16,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 195,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 215,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 218,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 220,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 271,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 282,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 517,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 9013,
+        "event": "rtc.restart",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 9014,
+        "event": "playback",
+        "phase": "restarting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 9018,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 9024,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 10227,
+        "event": "ice",
+        "phase": "disconnected"
+      },
+      {
+        "ms": 10227,
+        "event": "connection",
+        "phase": "disconnected"
+      },
+      {
+        "ms": 10290,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 10290,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 11544,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ]
+  },
+  "both-outage-fallback": {
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 7,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 13,
+        "event": "peer"
+      },
+      {
+        "ms": 15,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 87,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 102,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 108,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 110,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 154,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 176,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 413,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 9514,
+        "event": "rtc.restart",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 9516,
+        "event": "playback",
+        "phase": "restarting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 9520,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 9532,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 12749,
+        "event": "ice",
+        "phase": "disconnected"
+      },
+      {
+        "ms": 12749,
+        "event": "connection",
+        "phase": "disconnected"
+      },
+      {
+        "ms": 15518,
+        "event": "rtc.fallback",
+        "reason": "ice_failed",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 15526,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "websocket"
+      },
+      {
+        "ms": 15526,
+        "event": "rtc.fallback",
+        "reason": "ice_failed",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 15632,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "websocket"
+      },
+      {
+        "ms": 16570,
+        "event": "rtc.retry",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 16575,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 2
+      },
+      {
+        "ms": 16578,
+        "event": "peer"
+      },
+      {
+        "ms": 16763,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 2
+      },
+      {
+        "ms": 16774,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 2
+      },
+      {
+        "ms": 16779,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 16780,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 20665,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 21833,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 22205,
+        "event": "rtc.playing",
+        "direction": "send",
+        "generation": 2
+      },
+      {
+        "ms": 22210,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 28079,
+        "event": "rtc.restart",
+        "direction": "send",
+        "generation": 2
+      },
+      {
+        "ms": 28083,
+        "event": "playback",
+        "phase": "restarting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 28087,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 2
+      },
+      {
+        "ms": 28100,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 2
+      },
+      {
+        "ms": 28921,
+        "event": "ice",
+        "phase": "disconnected"
+      },
+      {
+        "ms": 28921,
+        "event": "connection",
+        "phase": "disconnected"
+      },
+      {
+        "ms": 34583,
+        "event": "rtc.fallback",
+        "reason": "ice_failed",
+        "direction": "send",
+        "generation": 2
+      },
+      {
+        "ms": 34589,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "websocket"
+      },
+      {
+        "ms": 34590,
+        "event": "rtc.fallback",
+        "reason": "ice_failed",
+        "direction": "receive",
+        "generation": 2
+      },
+      {
+        "ms": 34684,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "websocket"
+      },
+      {
+        "ms": 36186,
+        "event": "rtc.retry",
+        "direction": "send",
+        "generation": 2
+      },
+      {
+        "ms": 36191,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 3
+      },
+      {
+        "ms": 36199,
+        "event": "peer"
+      },
+      {
+        "ms": 36385,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 3
+      },
+      {
+        "ms": 36396,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 3
+      },
+      {
+        "ms": 36404,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 36406,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 38752,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 39875,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 40269,
+        "event": "rtc.playing",
+        "direction": "send",
+        "generation": 3
+      },
+      {
+        "ms": 40275,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ]
+  },
+  "live-tcp": {
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 8,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 25,
+        "event": "peer"
+      },
+      {
+        "ms": 33,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 146,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 155,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 217,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 218,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 221,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 293,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 618,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "2": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 4,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 9,
+        "event": "peer"
+      },
+      {
+        "ms": 13,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 396,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 409,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 464,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 466,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 473,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 528,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 726,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ],
+    "3": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 12,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 31,
+        "event": "peer"
+      },
+      {
+        "ms": 40,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 261,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 298,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 689,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 825,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 836,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 899,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 1307,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ]
+  },
+  "live-outage-restart": {
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 12,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 22,
+        "event": "peer"
+      },
+      {
+        "ms": 26,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 168,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 198,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 202,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 208,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 240,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 267,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 512,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 10024,
+        "event": "rtc.restart",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 10026,
+        "event": "playback",
+        "phase": "restarting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 10040,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 10048,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 12756,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ]
+  },
+  "live-outage-fallback": {
+    "1": [
+      {
+        "ms": 0,
+        "event": "ready"
+      },
+      {
+        "ms": 9,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 18,
+        "event": "peer"
+      },
+      {
+        "ms": 25,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 122,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 141,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 145,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 145,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 191,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 205,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 425,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 9522,
+        "event": "rtc.restart",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 9524,
+        "event": "playback",
+        "phase": "restarting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 9529,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 9536,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 12776,
+        "event": "ice",
+        "phase": "disconnected"
+      },
+      {
+        "ms": 12776,
+        "event": "connection",
+        "phase": "disconnected"
+      },
+      {
+        "ms": 15529,
+        "event": "rtc.fallback",
+        "reason": "ice_failed",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 15535,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "websocket"
+      },
+      {
+        "ms": 15544,
+        "event": "rtc.fallback",
+        "reason": "ice_failed",
+        "direction": "receive",
+        "generation": 1
+      },
+      {
+        "ms": 15647,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "websocket"
+      },
+      {
+        "ms": 16558,
+        "event": "rtc.retry",
+        "direction": "send",
+        "generation": 1
+      },
+      {
+        "ms": 16560,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 2
+      },
+      {
+        "ms": 16562,
+        "event": "peer"
+      },
+      {
+        "ms": 16698,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 2
+      },
+      {
+        "ms": 16708,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 2
+      },
+      {
+        "ms": 16711,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 16712,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 20491,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 21596,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 21930,
+        "event": "rtc.playing",
+        "direction": "send",
+        "generation": 2
+      },
+      {
+        "ms": 21934,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 27562,
+        "event": "rtc.restart",
+        "direction": "send",
+        "generation": 2
+      },
+      {
+        "ms": 27564,
+        "event": "playback",
+        "phase": "restarting",
+        "transport": "webrtc"
+      },
+      {
+        "ms": 27567,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 2
+      },
+      {
+        "ms": 27580,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 2
+      },
+      {
+        "ms": 28714,
+        "event": "ice",
+        "phase": "disconnected"
+      },
+      {
+        "ms": 28714,
+        "event": "connection",
+        "phase": "disconnected"
+      },
+      {
+        "ms": 33567,
+        "event": "rtc.fallback",
+        "reason": "ice_failed",
+        "direction": "send",
+        "generation": 2
+      },
+      {
+        "ms": 33581,
+        "event": "playback",
+        "phase": "connecting",
+        "transport": "websocket"
+      },
+      {
+        "ms": 33581,
+        "event": "rtc.fallback",
+        "reason": "ice_failed",
+        "direction": "receive",
+        "generation": 2
+      },
+      {
+        "ms": 33718,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "websocket"
+      },
+      {
+        "ms": 35302,
+        "event": "rtc.retry",
+        "direction": "send",
+        "generation": 2
+      },
+      {
+        "ms": 35305,
+        "event": "rtc.config",
+        "direction": "receive",
+        "generation": 3
+      },
+      {
+        "ms": 35310,
+        "event": "peer"
+      },
+      {
+        "ms": 35499,
+        "event": "rtc.offer",
+        "direction": "receive",
+        "generation": 3
+      },
+      {
+        "ms": 35518,
+        "event": "rtc.answer",
+        "direction": "send",
+        "generation": 3
+      },
+      {
+        "ms": 35524,
+        "event": "ice",
+        "phase": "checking"
+      },
+      {
+        "ms": 35526,
+        "event": "connection",
+        "phase": "connecting"
+      },
+      {
+        "ms": 38587,
+        "event": "ice",
+        "phase": "connected"
+      },
+      {
+        "ms": 39723,
+        "event": "connection",
+        "phase": "connected"
+      },
+      {
+        "ms": 40039,
+        "event": "rtc.playing",
+        "direction": "send",
+        "generation": 3
+      },
+      {
+        "ms": 40043,
+        "event": "playback",
+        "phase": "playing",
+        "transport": "webrtc"
+      }
+    ]
+  }
+}

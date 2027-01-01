@@ -1,0 +1,87 @@
+{
+  "before": {
+    "git": "67f5fd83e6a8c041ae23782c345877f24f9893be",
+    "app": {
+      "imageId": "sha256:1d98c7d6afb351ac3f8b56712a8cbf3525a2bf9a21de230e1a3fb16cc2d0e043",
+      "linuxAmd64Manifest": "sha256:3eba69c182de492c0364839307b2902b8da095d4f20575301a9e088fcf807b52",
+      "revision": "67f5fd83e6a8c041ae23782c345877f24f9893be"
+    },
+    "agent": {
+      "imageId": "sha256:8b919d1f09336c2985b3d84d9c452a0c9ece43b72f0b079000129874d13fd936",
+      "linuxAmd64Manifest": "sha256:7892f2ed5fd18639d7db7185d0b80ecbd2b9d75a023aac69e4f04427b1972360",
+      "revision": "004f0f1a6bd83ccc809cf13852a8e8194d171687",
+      "rbMediaSha256": "2989077ecb7b9775f068b82a0d9f08100611248f0fd20d9465768b8a0d7faf30"
+    },
+    "memoryMiB": 1024
+  },
+  "retained": {
+    "bot": {
+      "imageId": "sha256:dfd5822688d26dd298f05b9562d09b322082ad35f8eb4f2c85f151e3033b0d09",
+      "linuxAmd64Manifest": "sha256:1c147979f03233f3987612090fcacc45d059b7e9e440306163f68689ef46e65d",
+      "revision": "67f5fd83e6a8c041ae23782c345877f24f9893be"
+    },
+    "egress": {
+      "imageId": "sha256:e2a011595f15f52d3b6d5282d29e4a8d45dddcce526a8029ea01d4385d3ea75c",
+      "linuxAmd64Manifest": "sha256:3ee06da529dd92cc4588ab76ceb3627c7af793a9a080a77cd07688b144c81a05",
+      "revision": null,
+      "composeTagImageId": "sha256:dfa29a8bb23de38c64d70163144b0ab5459cb70aca2bad151f6fda8907442afb",
+      "runningImageAvailableById": false
+    },
+    "turn": "4.7.0"
+  },
+  "tested": {
+    "app": {
+      "imageId": "sha256:4f977618d7f7fe5e2712d20f717dada94d4cb5e6b78cc29d9de9b247f89f336f",
+      "linuxAmd64Manifest": "sha256:c03aa77f8155963006c06fa3718fcbb6e107686d0bbadc5e9a8f406ffea84091",
+      "revision": "76d8a6babe774cb15ace3ae5021d47fc9a3768f6"
+    },
+    "agent": {
+      "imageId": "sha256:0ce22732294bd0fc6c2b6a2e1e00f261af59147a5efa97c5dc3668291455a727",
+      "linuxAmd64Manifest": "sha256:e011bad8a8f77738d4addd704c9a38da8a1be583c4c4264a0679f4ff3e876165",
+      "revision": "76d8a6babe774cb15ace3ae5021d47fc9a3768f6",
+      "rbMediaSha256": "67f42a3197557c2a5143982cba643f19c96d933f79c78e4cf1e52d940d0f9062"
+    }
+  },
+  "configuration": {
+    "profiles": 5,
+    "maxActiveIncludingAdmins": 3,
+    "browserCPU": 1.15,
+    "browserMemoryMiB": 1200,
+    "defaultFPS": 18,
+    "maxFPS": 30,
+    "defaultKbps": 1800,
+    "maxKbps": 3000,
+    "adaptive": true,
+    "xshm": true,
+    "jpegFallback": true,
+    "chrome": "159.0.8154.112",
+    "ipc": "private",
+    "sessionHours": 168,
+    "magicLinkMinutes": 5,
+    "reconnectGraceSeconds": 30,
+    "idleMinutes": 120
+  },
+  "deployed": {
+    "app": {
+      "imageId": "sha256:4f977618d7f7fe5e2712d20f717dada94d4cb5e6b78cc29d9de9b247f89f336f",
+      "linuxAmd64Manifest": "sha256:c03aa77f8155963006c06fa3718fcbb6e107686d0bbadc5e9a8f406ffea84091",
+      "revision": "76d8a6babe774cb15ace3ae5021d47fc9a3768f6"
+    },
+    "agent": {
+      "imageId": "sha256:0ce22732294bd0fc6c2b6a2e1e00f261af59147a5efa97c5dc3668291455a727",
+      "linuxAmd64Manifest": "sha256:e011bad8a8f77738d4addd704c9a38da8a1be583c4c4264a0679f4ff3e876165",
+      "revision": "76d8a6babe774cb15ace3ae5021d47fc9a3768f6",
+      "rbMediaSha256": "67f42a3197557c2a5143982cba643f19c96d933f79c78e4cf1e52d940d0f9062"
+    },
+    "verifiedUtc": "2027-01-01T23:29:03Z",
+    "agentInstancesChecked": 5,
+    "agentBinariesChecked": 5,
+    "profileMountsChecked": 5,
+    "composeServicesHealthy": 8,
+    "servicesRestartCount": 0,
+    "turn": "running",
+    "healthz": "ok",
+    "thirdPartyNoticesSha256": "0af8da808b0bedce78097bbf682ce7667ebee4c1da61761ae24f727d99c891ea",
+    "rollbackScriptSha256": "9cbce2109a239eaceefcfbb4221dc9c951d437d89a6d7ee814ea81bad36a4ae5"
+  }
+}

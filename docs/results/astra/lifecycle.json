@@ -1,0 +1,151 @@
+{
+  "current": [
+    {
+      "variant": "current",
+      "stage": "login",
+      "captureOpens": 1,
+      "captureCloses": 0,
+      "peers": 1,
+      "closed": 0,
+      "ready": 1,
+      "retries": 0,
+      "restart": 0,
+      "jpeg": 0,
+      "errors": 0
+    },
+    {
+      "variant": "current",
+      "stage": "same",
+      "captureOpens": 1,
+      "captureCloses": 0,
+      "peers": 1,
+      "closed": 0,
+      "ready": 1,
+      "retries": 0,
+      "restart": 0,
+      "jpeg": 0,
+      "errors": 0
+    },
+    {
+      "variant": "current",
+      "stage": "resume",
+      "captureOpens": 2,
+      "captureCloses": 1,
+      "peers": 1,
+      "closed": 0,
+      "ready": 1,
+      "retries": 0,
+      "restart": 0,
+      "jpeg": 0,
+      "errors": 0
+    },
+    {
+      "variant": "current",
+      "stage": "tab",
+      "captureOpens": 3,
+      "captureCloses": 2,
+      "peers": 1,
+      "closed": 0,
+      "ready": 1,
+      "retries": 0,
+      "restart": 0,
+      "jpeg": 0,
+      "errors": 0
+    },
+    {
+      "variant": "current",
+      "stage": "socket-return",
+      "captureOpens": 1,
+      "captureCloses": 0,
+      "peers": 2,
+      "closed": 1,
+      "ready": 2,
+      "retries": 0,
+      "restart": 0,
+      "jpeg": 0,
+      "errors": 0
+    }
+  ],
+  "legacy": [
+    {
+      "variant": "legacy",
+      "stage": "login",
+      "captureOpens": 1,
+      "captureCloses": 0,
+      "peers": 1,
+      "closed": 0,
+      "ready": 1,
+      "retries": 0,
+      "restart": 0,
+      "jpeg": 0,
+      "errors": 0
+    },
+    {
+      "variant": "legacy",
+      "stage": "same",
+      "captureOpens": 1,
+      "captureCloses": 0,
+      "peers": 1,
+      "closed": 0,
+      "ready": 1,
+      "retries": 0,
+      "restart": 0,
+      "jpeg": 0,
+      "errors": 0
+    },
+    {
+      "variant": "legacy",
+      "stage": "resume",
+      "captureOpens": 2,
+      "captureCloses": 1,
+      "peers": 1,
+      "closed": 0,
+      "ready": 1,
+      "retries": 0,
+      "restart": 0,
+      "jpeg": 0,
+      "errors": 0
+    },
+    {
+      "variant": "legacy",
+      "stage": "tab",
+      "captureOpens": 3,
+      "captureCloses": 2,
+      "peers": 1,
+      "closed": 0,
+      "ready": 1,
+      "retries": 0,
+      "restart": 0,
+      "jpeg": 0,
+      "errors": 0
+    },
+    {
+      "variant": "legacy",
+      "stage": "socket-return",
+      "captureOpens": 1,
+      "captureCloses": 0,
+      "peers": 2,
+      "closed": 1,
+      "ready": 2,
+      "retries": 0,
+      "restart": 0,
+      "jpeg": 0,
+      "errors": 0
+    }
+  ],
+  "broken-relay": [
+    {
+      "variant": "broken-relay",
+      "stage": "login",
+      "captureOpens": 1,
+      "captureCloses": 0,
+      "peers": 2,
+      "closed": 1,
+      "ready": 1,
+      "retries": 1,
+      "restart": 1,
+      "jpeg": 14,
+      "errors": 0
+    }
+  ]
+}

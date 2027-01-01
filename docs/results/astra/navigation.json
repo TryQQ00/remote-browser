@@ -1,0 +1,90 @@
+{
+  "old": [
+    {
+      "slow": false,
+      "ms": 687,
+      "errors": 0,
+      "started": false,
+      "committed": false,
+      "clicks": 1,
+      "keyups": 1,
+      "textOk": true
+    },
+    {
+      "slow": true,
+      "ms": 10419,
+      "errors": 0,
+      "started": true,
+      "committed": true,
+      "clicks": 1,
+      "keyups": 1,
+      "textOk": true
+    }
+  ],
+  "new": [
+    {
+      "slow": false,
+      "ms": 508,
+      "errors": 0,
+      "started": false,
+      "committed": false,
+      "clicks": 1,
+      "keyups": 1,
+      "textOk": true
+    },
+    {
+      "slow": true,
+      "ms": 396,
+      "errors": 0,
+      "started": true,
+      "committed": false,
+      "clicks": 1,
+      "keyups": 1,
+      "textOk": true
+    }
+  ],
+  "final": [
+    {
+      "slow": false,
+      "ms": 432,
+      "errors": 0,
+      "started": false,
+      "committed": false,
+      "clicks": 1,
+      "keyups": 1,
+      "textOk": true
+    },
+    {
+      "slow": true,
+      "ms": 385,
+      "errors": 0,
+      "started": true,
+      "committed": false,
+      "clicks": 1,
+      "keyups": 1,
+      "textOk": true
+    }
+  ],
+  "live": [
+    {
+      "slow": false,
+      "ms": 406,
+      "errors": 0,
+      "started": false,
+      "committed": false,
+      "clicks": 1,
+      "keyups": 1,
+      "textOk": true
+    },
+    {
+      "slow": true,
+      "ms": 420,
+      "errors": 0,
+      "started": true,
+      "committed": false,
+      "clicks": 1,
+      "keyups": 1,
+      "textOk": true
+    }
+  ]
+}

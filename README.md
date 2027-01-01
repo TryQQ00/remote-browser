@@ -6,7 +6,7 @@
 
 **Владельцу сервиса** · [Выдать доступ через Telegram](#доступ-через-telegram) ·
 [Проверить видео, изменить лимит или откатить WebRTC](docs/media-admin.md) ·
-[Развёртывание WebRTC и результаты измерений](docs/webrtc-release.md)
+[Релиз Astra, результаты и откат](docs/astra-release.md)
 
 Базовый Compose рассчитан на **5 постоянных профилей и 3 одновременных
 подключения**. Без переопределений он запускает Chromium с WebSocket/JPEG.
@@ -193,6 +193,7 @@ Telegram-бота, Nginx, UFW, fail2ban и резервного копирова
 - [Методика измерения задержки ввода и исходные результаты](docs/latency-measurement.md)
 - [Тюнинг пресетов, JPEG и CPU-квоты](docs/latency-tuning.md)
 - [WebRTC, TURN, лимиты, проверка телефонов и откат](docs/media-admin.md)
+- [Astra · восстановление видео, проверка трёх слотов и откат](docs/astra-release.md)
 - [Развёртывание WebRTC и результаты измерений](docs/webrtc-release.md)
 - Ранние исследования и предложения — [прототип](docs/webrtc-poc-notes.md)
   и [первоначальный план](docs/webrtc-integration-plan.md). Параметры запуска

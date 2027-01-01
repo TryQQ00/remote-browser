@@ -1,0 +1,137 @@
+{
+  "revision": "76d8a6babe774cb15ace3ae5021d47fc9a3768f6",
+  "dateUTC": "2027-01-01",
+  "target": "production",
+  "receiver": "one external desktop Chrome",
+  "origin": "public HTTPS/WSS",
+  "slot": 5,
+  "temporaryProfile": true,
+  "identityRemoved": true,
+  "originalVolumeRestored": true,
+  "telegramMessageSent": false,
+  "modes": {
+    "direct": {
+      "result": "passed",
+      "botLink": true,
+      "secondUseHTTP": 400,
+      "codec": "video/H264",
+      "centerClick": true,
+      "inputLength": 7,
+      "privateFileRoundTripAndDelete": true,
+      "wssRttMs": [
+        158,
+        190,
+        180,
+        144,
+        140
+      ],
+      "manualReconnectToMarkerMs": 3143,
+      "logout": true,
+      "ice": {
+        "localType": "prflx",
+        "remoteType": "host",
+        "protocol": "udp",
+        "relayProtocol": null
+      },
+      "motionSample": {
+        "seconds": 10,
+        "fps": 14.6,
+        "kbps": 55,
+        "width": 1366,
+        "height": 720,
+        "rttMs": 262,
+        "dropped": 2,
+        "lost": 2,
+        "freezes": 4
+      }
+    },
+    "udp": {
+      "result": "passed",
+      "botLink": true,
+      "secondUseHTTP": 400,
+      "codec": "video/H264",
+      "centerClick": true,
+      "inputLength": 7,
+      "privateFileRoundTripAndDelete": true,
+      "wssRttMs": [
+        142,
+        155,
+        226,
+        175,
+        144
+      ],
+      "manualReconnectToMarkerMs": 4647,
+      "logout": true,
+      "ice": {
+        "localType": "prflx",
+        "remoteType": "host",
+        "protocol": "udp",
+        "relayProtocol": "udp"
+      },
+      "motionSample": {
+        "seconds": 5,
+        "fps": 14.6,
+        "kbps": 59,
+        "width": 1366,
+        "height": 720,
+        "rttMs": 140,
+        "dropped": 12,
+        "lost": 0,
+        "freezes": 1
+      }
+    },
+    "tcp": {
+      "result": "passed",
+      "botLink": true,
+      "secondUseHTTP": 400,
+      "codec": "video/H264",
+      "centerClick": true,
+      "inputLength": 7,
+      "privateFileRoundTripAndDelete": true,
+      "wssRttMs": [
+        147,
+        152,
+        205,
+        149,
+        147
+      ],
+      "manualReconnectToMarkerMs": 3704,
+      "logout": true,
+      "ice": {
+        "localType": "prflx",
+        "remoteType": "host",
+        "protocol": "udp",
+        "relayProtocol": "tcp"
+      },
+      "motionSample": {
+        "seconds": 5,
+        "fps": 14.7,
+        "kbps": 53,
+        "width": 1366,
+        "height": 720,
+        "rttMs": 947,
+        "dropped": 1,
+        "lost": 0,
+        "freezes": 2
+      }
+    },
+    "jpeg": {
+      "result": "passed",
+      "botLink": true,
+      "secondUseHTTP": 400,
+      "codec": "JPEG",
+      "centerClick": true,
+      "inputLength": 7,
+      "privateFileRoundTripAndDelete": true,
+      "wssRttMs": [
+        175,
+        150,
+        164,
+        141,
+        146
+      ],
+      "manualReconnectToMarkerMs": 1101,
+      "logout": true
+    }
+  }
+}
