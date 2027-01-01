@@ -75,11 +75,11 @@
 - кода BrowserBox (проприетарный);
 - кода Kasm Workspaces;
 - AGPL-кода `remotebrowser/remotebrowser`;
-- кода yvonuk/remotebrowser, Neko, Browservice, Surf или Syntropika;
+- кода yvonuk/remotebrowser, Browservice, Surf или Syntropika;
 - протоколов/библиотек для обхода антибот-защиты или неофициальных API Claude.
 
-Исследованные проекты использовались только для сравнения архитектуры и лицензий;
-см. [research.md](research.md).
+Сравнение архитектуры этих проектов приведено в [research.md](research.md).
+Адаптации Neko и источники изменений Astra перечислены ниже.
 
 ## Проверка перед коммерческим распространением
 
@@ -91,5 +91,27 @@
 4. Проверить условия Anthropic отдельно — см.
    [claude-compliance.md](claude-compliance.md).
 
-Перечень обновлён 28.12.2026. Для юридической оценки конкретной поставки
+Перечень обновлён 01.01.2027. Для юридической оценки конкретной поставки
 обратитесь к специалисту.
+
+## Media recovery • ревизии для релиза Astra, 01.01.2027
+
+Исходники и тесты сверяли в указанных ревизиях. В корнях Neko, Selkies,
+Pion WebRTC и interceptor отдельного файла NOTICE в просмотренных ревизиях
+нет. Путь каждой ссылки фиксирует версию. Старт приложения не скачивает
+код из этих репозиториев.
+
+| Донор и ревизия | Файл и участок | Код проекта | Что использовано | Лицензия и уведомления |
+|---|---|---|---|---|
+| Neko 8b1cebb6a15001f40748206a413976b4273461ab | [webrtc.ts](https://github.com/m1k1o/neko/blob/8b1cebb6a15001f40748206a413976b4273461ab/client/core/src/transport/webrtc.ts#L55-L174), requestPeer, closePeer, onOffer, onPeerState и [тесты](https://github.com/m1k1o/neko/blob/8b1cebb6a15001f40748206a413976b4273461ab/client/core/src/transport/webrtc.test.ts#L228-L335) | [streamPlayer.ts](../apps/web/src/media/streamPlayer.ts), [streamPlayer.test.ts](../apps/web/test/streamPlayer.test.ts) | Адаптация жизненного цикла peer и сценариев повторного согласования. Роль offer сохраняет Pion. Изменены API, таймеры, очередь ранних кандидатов, поколения, обработка H.264, JPEG и формат тестов | [Apache-2.0](https://github.com/m1k1o/neko/blob/8b1cebb6a15001f40748206a413976b4273461ab/LICENSE). Изменения отмечены в заголовках и [уведомлении клиента](../apps/web/public/THIRD-PARTY-NOTICES.txt), которое Vite копирует в сборку. В файлах нет дополнительных условий |
+| Neko 8b1cebb6 | [streamsink.go](https://github.com/m1k1o/neko/blob/8b1cebb6a15001f40748206a413976b4273461ab/server/internal/capture/streamsink.go#L273-L295), addSubscriptionToMaps | [encoder.go](../services/media/encoder.go), decodableStart | Идея допуска первого ключевого кадра. Собственный контроль SPS/PPS перед IDR в Annex B одного отправителя | Apache-2.0, код пакета internal не включали |
+| Selkies 9c4761d2b5da00fa27e77a24f04bf8d8ae92c163 | [resumed-frame.ts](https://github.com/selkies-project/selkies/blob/9c4761d2b5da00fa27e77a24f04bf8d8ae92c163/web/selkies-web-core/lib/resumed-frame.ts#L38-L93), createResumedFrame | [resumedFrame.ts](../apps/web/src/media/resumedFrame.ts), watchFrames, [тесты](../apps/web/test/resumedFrame.test.ts) | Независимая реализация по браузерным API и тестам. Отдельный наблюдатель на поток, отмена, проверка шкалы времени, при отсутствии метаданных требуется продвижение показа | [MPL-2.0](https://www.mozilla.org/en-US/MPL/2.0/FAQ/). В поставляемый JS не включали исходный код либо переработанный файл Selkies |
+| Selkies 9c4761d2 | [x11/mod.rs](https://github.com/selkies-project/selkies/blob/9c4761d2b5da00fa27e77a24f04bf8d8ae92c163/crates/pixelflux/src/x11/mod.rs#L178-L272), ShmSurface, wait_for_frame, grab_frame и пул, [pace.rs](https://github.com/selkies-project/selkies/blob/9c4761d2b5da00fa27e77a24f04bf8d8ae92c163/crates/pixelflux/src/pace.rs#L178-L224), FramePace::windowed | [capture.c](../services/media/capture.c), [main.go](../services/media/main.go), encoder.go | Идея ожидания изменений с ограничением частоты. Собственный poll с eventfd и единственным владельцем кадра, проверка PID и области окна | MPL-2.0, без Rust-исходников |
+| Selkies 9c4761d2 | [pipeline.rs](https://github.com/selkies-project/selkies/blob/9c4761d2b5da00fa27e77a24f04bf8d8ae92c163/crates/pixelflux/src/pipeline.rs#L793-L832), cleanup_frames, paint_over_improves | [quality.go](../services/media/quality.go) | Сравнение подходов. После остановки восстанавливаем собственный профиль разрешения, отдельного слоя уточнения нет | MPL-2.0, без переноса |
+| GStreamer 566b2b2ea3e588e1bd7266d122d9457e1c705bad | [ximageutil.c](https://github.com/GStreamer/gstreamer/blob/566b2b2ea3e588e1bd7266d122d9457e1c705bad/subprojects/gst-plugins-good/sys/ximage/ximageutil.c#L369-L485) и [gstximagesrc.c](https://github.com/GStreamer/gstreamer/blob/566b2b2ea3e588e1bd7266d122d9457e1c705bad/subprojects/gst-plugins-good/sys/ximage/gstximagesrc.c#L731-L746) | capture.c, try_shared, read_pixels, detach_shared | Сверка жизненного цикла XImage. Написано на публичном API [MIT-SHM](https://www.x.org/releases/current/doc/xextproto/shm.html) для разрешённого pixmap, локальные ссылки GstMemory и запасной XGetImage | В заголовках проверенных файлов LGPL v2+, исходные фрагменты не переносили. Динамические библиотеки остаются в серверном образе |
+| Pion webrtc v4.2.30, interceptor v0.1.53 и Neko 8b1cebb6 | [пример WebRTC](https://github.com/pion/webrtc/blob/v4.2.30/examples/bandwidth-estimation-from-disk/main.go#L65-L94), [interceptor.go](https://github.com/pion/webrtc/blob/v4.2.30/interceptor.go#L33-L74), [GCC](https://github.com/pion/interceptor/blob/v0.1.53/pkg/gcc/send_side_bwe.go#L113-L145), [pacer](https://github.com/pion/interceptor/blob/v0.1.53/pkg/gcc/leaky_bucket_pacer.go#L103-L155), [manager.go](https://github.com/m1k1o/neko/blob/8b1cebb6a15001f40748206a413976b4273461ab/server/internal/webrtc/manager.go#L239-L277), [peer.go](https://github.com/m1k1o/neko/blob/8b1cebb6a15001f40748206a413976b4273461ab/server/internal/webrtc/peer.go#L125-L246) | [bwe_test.go](../services/media/bwe_test.go), TestPassiveTWCC | Публичный API Pion и идея пассивного NoOpPacer. Только тест. Одна регистрация стандартных обработчиков. Рабочий отправитель без дополнительной очереди | Pion MIT, Copyright (c) 2026 The Pion community, Neko Apache-2.0. Собственный тест, версии зависимостей закреплены в go.mod и go.sum |
+| KasmVNC 680256ead9d24b429529c22d63879bd96ead8e43 | [ComparingUpdateTracker.cxx](https://github.com/kasmtech/KasmVNC/blob/680256ead9d24b429529c22d63879bd96ead8e43/common/rfb/ComparingUpdateTracker.cxx#L693) | Нет включённых файлов | Рассмотрена идея сравнения областей. Оставили XDamage | GPL v2+, исходники и транспорт не включались |
+
+Для передачи серверных образов применим отдельный перечень выше. Веб-клиент
+отдаёт текст [лицензии Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)
+по пути `/THIRD-PARTY-NOTICES.txt`.
