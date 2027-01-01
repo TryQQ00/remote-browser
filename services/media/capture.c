@@ -5,6 +5,7 @@
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/extensions/XShm.h>
 #include <X11/extensions/Xcomposite.h>
 #include <X11/extensions/Xdamage.h>
 #include <gst/app/gstappsrc.h>
@@ -15,12 +16,23 @@
 #include <stdatomic.h>
 #include <string.h>
 #include <sys/eventfd.h>
+#include <sys/shm.h>
 #include <unistd.h>
+
+// One private mapping per capture. The owner and each outstanding GstMemory
+// hold references; the owner may only write while it is the sole holder.
+typedef struct {
+    XShmSegmentInfo info;
+    XImage *image;
+    atomic_int refs;
+    int attached, marked;
+} SharedImage;
 
 struct capture {
     Display *d;
     Window window;
     Pixmap pixmap;
+    SharedImage *shared;
     Damage damage;
     int wake_fd, dirty, pid, ww, wh;
     atomic_int cancelled;
@@ -54,8 +66,11 @@ static void measure(GstElement *pipeline, const char *name, gint64 *start, gint6
 // Xlib is used by one capture loop. Errors (e.g. a vanished window) must
 // terminate that capture instead of falling back to another source.
 static int x_error;
+static unsigned long error_serial;
 static int on_error(Display *d, XErrorEvent *ev) {
     (void)d;
+    // Never swallow an unrelated X error when an optional SHM request fails.
+    error_serial = x_error ? 0 : ev->serial;
     x_error = ev->error_code;
     return 0;
 }
@@ -124,6 +139,74 @@ static Window find_window(Capture *c, int pid, int ww, int wh) {
     return matches == 1 ? result : None;
 }
 
+static int image_format(Capture *c, XImage *img) {
+    return img && img->width == c->width && img->height == c->height &&
+        img->format == ZPixmap && img->depth == 24 && img->bits_per_pixel == 32 &&
+        img->byte_order == LSBFirst && img->bytes_per_line == c->width * 4;
+}
+
+// May run on a GStreamer thread, including after XCloseDisplay. Never call
+// Xlib here. The wrapped memory only needs its local mapping to stay alive.
+static void release_shared(gpointer data) {
+    SharedImage *s = data;
+    if (atomic_fetch_sub(&s->refs, 1) != 1) return;
+    if (s->info.shmaddr != (char *)-1) shmdt(s->info.shmaddr);
+    g_free(s);
+}
+
+static void detach_shared(Capture *c) {
+    SharedImage *s = c->shared;
+    if (!s) return;
+    c->shared = NULL;
+    if (s->attached) {
+        XShmDetach(c->d, &s->info);
+        XSync(c->d, False);
+    }
+    if (s->image) {
+        s->image->data = NULL;
+        XDestroyImage(s->image);
+    }
+    if (!s->marked && s->info.shmid >= 0) shmctl(s->info.shmid, IPC_RMID, NULL);
+    release_shared(s);
+}
+
+// MIT-SHM is optional even if the extension is advertised (e.g. distinct
+// IPC namespaces). Confirm the server's attach before marking for deletion.
+static void try_shared(Capture *c) {
+    if (g_strcmp0(g_getenv("WEBRTC_XSHM"), "true") || !XShmQueryExtension(c->d)) return;
+    XWindowAttributes a;
+    if (!XGetWindowAttributes(c->d, c->window, &a) || x_error || a.depth != 24) return;
+    SharedImage *s = g_try_new0(SharedImage, 1);
+    if (!s) return;
+    c->shared = s;
+    atomic_init(&s->refs, 1);
+    s->info.shmid = -1;
+    s->info.shmaddr = (char *)-1;
+    s->image = XShmCreateImage(c->d, a.visual, a.depth, ZPixmap, NULL, &s->info,
+                               c->width, c->height);
+    if (!image_format(c, s->image) || s->image->red_mask != 0xff0000 ||
+        s->image->green_mask != 0xff00 || s->image->blue_mask != 0xff) goto fail;
+    size_t size = (size_t)s->image->bytes_per_line * s->image->height;
+    s->info.shmid = shmget(IPC_PRIVATE, size, IPC_CREAT | 0600);
+    if (s->info.shmid < 0) goto fail;
+    s->info.shmaddr = shmat(s->info.shmid, NULL, 0);
+    if (s->info.shmaddr == (char *)-1) goto fail;
+    s->image->data = s->info.shmaddr;
+    s->info.readOnly = False;
+    unsigned long serial = NextRequest(c->d);
+    s->attached = XShmAttach(c->d, &s->info);
+    XSync(c->d, False);
+    if (x_error && serial && error_serial == serial) {
+        x_error = 0;
+        s->attached = 0;
+    }
+    if (!s->attached || x_error || shmctl(s->info.shmid, IPC_RMID, NULL) < 0) goto fail;
+    s->marked = 1;
+    return;
+fail:
+    detach_shared(c);
+}
+
 void rb_close(Capture *c) {
     if (!c) return;
     if (c->pipeline) gst_element_set_state(c->pipeline, GST_STATE_NULL);
@@ -131,6 +214,7 @@ void rb_close(Capture *c) {
     if (c->sink) gst_object_unref(c->sink);
     if (c->encoder) gst_object_unref(c->encoder);
     if (c->pipeline) gst_object_unref(c->pipeline);
+    detach_shared(c);
     if (c->d) XCloseDisplay(c->d); // also releases pixmap, damage and redirect
     if (c->wake_fd >= 0) close(c->wake_fd);
     g_free(c);
@@ -173,6 +257,8 @@ Capture *rb_open(int pid, int left, int top, int width, int height,
     XSync(d, False);
     if (!c->pixmap || !c->damage || find_window(c, pid, ww, wh) != c->window || x_error)
         goto fail;
+    try_shared(c);
+    if (x_error) goto fail;
 
     // Exactly one raw frame in flight, no queue after the encoder. Output AU
     // alignment and Annex B let Pion packetize SPS/PPS and IDR together.
@@ -258,6 +344,29 @@ static int source_valid(Capture *c) {
     return !x_error && !atomic_load(&c->cancelled);
 }
 
+static XImage *read_pixels(Capture *c, FrameTimes *times) {
+    SharedImage *s = c->shared;
+    times->xshm = 0;
+    if (s && atomic_load(&s->refs) == 1) {
+        unsigned long serial = NextRequest(c->d);
+        if (XShmGetImage(c->d, c->pixmap, s->image, c->left, c->top, AllPlanes) &&
+            !x_error && image_format(c, s->image)) {
+            times->xshm = 1;
+            return s->image;
+        }
+        // A bad drawable or changed geometry is a lost source, not a hint
+        // to try another one. Only recover from an isolated SHM failure.
+        if (x_error && (!serial || error_serial != serial || x_error == BadDrawable ||
+                        x_error == BadMatch || x_error == BadWindow)) return NULL;
+        x_error = 0;
+        detach_shared(c);
+        if (!source_valid(c) || find_window(c, c->pid, c->ww, c->wh) != c->window ||
+            x_error) return NULL;
+    }
+    // Also used if a downstream element still retains the previous frame.
+    return XGetImage(c->d, c->pixmap, c->left, c->top, c->width, c->height, AllPlanes, ZPixmap);
+}
+
 int rb_frame(Capture *c, int force, int refresh, uint64_t pts, int bitrate,
              unsigned char **bytes, FrameTimes *times) {
     gint64 start = g_get_monotonic_time();
@@ -267,11 +376,9 @@ int rb_frame(Capture *c, int force, int refresh, uint64_t pts, int bitrate,
     c->dirty = 0;
     gint64 read_start = g_get_monotonic_time();
     times->damage_us = read_start - start;
-    XImage *img = XGetImage(c->d, c->pixmap, c->left, c->top,
-                           c->width, c->height, AllPlanes, ZPixmap);
-    if (!img || x_error || img->bits_per_pixel != 32 || img->byte_order != LSBFirst ||
-        img->bytes_per_line != c->width * 4) {
-        if (img) XDestroyImage(img);
+    XImage *img = read_pixels(c, times);
+    if (!image_format(c, img) || x_error) {
+        if (img && !times->xshm) XDestroyImage(img);
         return -1;
     }
     times->read_us = g_get_monotonic_time() - read_start;
@@ -285,8 +392,16 @@ int rb_frame(Capture *c, int force, int refresh, uint64_t pts, int bitrate,
                 GST_CLOCK_TIME_NONE, GST_CLOCK_TIME_NONE, GST_CLOCK_TIME_NONE, TRUE, 0));
     }
     gsize size = img->bytes_per_line * img->height;
+    gpointer owner = img;
+    GDestroyNotify release = destroy_image;
+    if (times->xshm) {
+        atomic_fetch_add(&c->shared->refs, 1);
+        owner = c->shared;
+        release = release_shared;
+    }
     GstBuffer *raw = gst_buffer_new_wrapped_full(
-        GST_MEMORY_FLAG_READONLY, img->data, size, 0, size, img, destroy_image);
+        GST_MEMORY_FLAG_READONLY, img->data, size, 0, size, owner, release);
+    if (!raw) { release(owner); return -2; }
     GST_BUFFER_PTS(raw) = pts;
     if (gst_app_src_push_buffer(GST_APP_SRC(c->src), raw) != GST_FLOW_OK) return -2;
     gint64 pull_start = g_get_monotonic_time();

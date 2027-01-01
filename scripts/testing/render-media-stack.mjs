@@ -20,6 +20,7 @@ const agents = indices.map(i => {
       WEBRTC_DEFAULT_FPS: \${WEBRTC_DEFAULT_FPS:-18}
       WEBRTC_DEFAULT_BITRATE_KBPS: \${WEBRTC_DEFAULT_BITRATE_KBPS:-1800}
       WEBRTC_ADAPTIVE_QUALITY: \${WEBRTC_ADAPTIVE_QUALITY:-true}
+      WEBRTC_XSHM: \${WEBRTC_XSHM:-false}
       AGENT_PORT:`)
     .replace('cpus: 0.75', 'cpus: ${BROWSER_CPUS:-1.5}\n    cpu_shares: 768');
 });

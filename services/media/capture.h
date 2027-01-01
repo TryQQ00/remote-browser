@@ -6,6 +6,7 @@
 typedef struct capture Capture;
 typedef struct {
     int64_t damage_us, read_us, convert_us, scale_us, x264_us, pull_us;
+    int xshm;
 } FrameTimes;
 Capture *rb_open(int pid, int left, int top, int width, int height,
                  int window_width, int window_height,

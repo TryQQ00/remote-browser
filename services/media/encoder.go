@@ -1,7 +1,7 @@
 package main
 
 /*
-#cgo pkg-config: x11 xcomposite xdamage gstreamer-app-1.0 gstreamer-video-1.0
+#cgo pkg-config: x11 xext xcomposite xdamage gstreamer-app-1.0 gstreamer-video-1.0
 #include "capture.h"
 */
 import "C"
@@ -37,6 +37,7 @@ type encoder struct {
 }
 
 type frameTimes struct {
+	xshm                                           int
 	damage, read, convert, scale, x264, pull, send time.Duration
 }
 
@@ -48,6 +49,7 @@ type stageStats struct {
 
 func (s *stageStats) add(t frameTimes, wait time.Duration) {
 	s.frames++
+	s.xshm += t.xshm
 	s.damage += t.damage
 	s.read += t.read
 	s.convert += t.convert
@@ -65,6 +67,7 @@ func (s *stageStats) sample(event map[string]any) {
 	ms := func(d time.Duration) float64 {
 		return float64(d) / float64(time.Millisecond) / float64(max(1, s.frames))
 	}
+	event["xshmFrames"] = s.xshm
 	event["damageMs"], event["readMs"] = ms(s.damage), ms(s.read)
 	event["convertMs"], event["scaleMs"], event["x264Ms"] = ms(s.convert), ms(s.scale), ms(s.x264)
 	event["pullMs"], event["sendMs"] = ms(s.pull), ms(s.send)
@@ -145,6 +148,7 @@ func decodableStart(au []byte) bool {
 // Sole ownership of the compressed AU passes back to the control loop. It
 // either packetizes the AU synchronously or retires the whole generation.
 type frameResult struct {
+	completed       time.Time
 	data            *C.uchar
 	n               int
 	at              time.Time
@@ -191,6 +195,7 @@ func (e *encoder) grab(force, refresh bool, pts time.Duration) frameResult {
 		e.first = false
 	}
 	times := frameTimes{
+		xshm:    int(us.xshm),
 		damage:  time.Duration(us.damage_us) * time.Microsecond,
 		read:    time.Duration(us.read_us) * time.Microsecond,
 		convert: time.Duration(us.convert_us) * time.Microsecond,
@@ -217,5 +222,6 @@ func (e *encoder) next(start, deadline time.Time, force bool) frameResult {
 	now := time.Now()
 	f := e.grab(force, !now.Before(deadline), now.Sub(start))
 	f.at = now
+	f.completed = time.Now()
 	return f
 }

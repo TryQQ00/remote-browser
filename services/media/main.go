@@ -69,6 +69,8 @@ func run(commands <-chan command, emit emitFunc) string {
 	var lastFrame, lastPLI, lastNetwork, unavailable time.Time
 	var activity time.Time
 	var stages stageStats
+	var maxQueueAge time.Duration
+	var queued int
 	start := time.Now()
 	paused := false
 	var meter = interval{prev: readCounters()}
@@ -174,6 +176,11 @@ func run(commands <-chan command, emit emitFunc) string {
 			statsEvent := m.event(e.config)
 			control.annotate(statsEvent)
 			stages.sample(statsEvent)
+			// A completed AU has exactly one delivery slot. Count only an
+			// actual wait behind commands, excluding native capture/encoding.
+			statsEvent["queueDepth"] = max(queued, len(done))
+			statsEvent["queueAgeMs"] = float64(maxQueueAge) / float64(time.Millisecond)
+			maxQueueAge, queued = 0, 0
 			statsEvent["captureOpens"], statsEvent["captureCloses"] = e.opens, e.closes
 			emit(statsEvent)
 			if now.Sub(lastNetwork) > 8*time.Second {
@@ -219,6 +226,7 @@ func run(commands <-chan command, emit emitFunc) string {
 			// If both channels are ready, apply control before delivery.
 			select {
 			case msg, ok := <-commands:
+				queued = 1
 				done <- f
 				if !ok || msg.Cmd == "stop" {
 					return ""
@@ -262,6 +270,7 @@ func run(commands <-chan command, emit emitFunc) string {
 				frame.Reset(0)
 				continue
 			}
+			maxQueueAge = max(maxQueueAge, time.Since(f.completed))
 			if err = f.send(f.at.Sub(start), p.write); err != nil {
 				return "frame_failed"
 			}
