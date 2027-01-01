@@ -104,7 +104,7 @@ const browserServices = slotIds
       - /run:size=16m,mode=755
     shm_size: 256m
     pids_limit: 400
-    mem_limit: 1g
+    mem_limit: \${BROWSER_MEMORY:-1g}
     cpus: \${BROWSER_CPUS:-1.5}
     cpu_shares: 768
     cap_drop:
