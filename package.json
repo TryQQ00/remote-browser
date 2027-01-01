@@ -25,6 +25,11 @@
     "typecheck": "npm run typecheck -w @rb/protocol && npm run typecheck -w @rb/server && npm run typecheck -w @rb/web && npm run typecheck -w @rb/browser-agent && npm run typecheck -w @rb/telegram-bot",
     "test": "npm run test -w @rb/protocol && npm run test -w @rb/server && npm run test -w @rb/browser-agent && npm run test -w @rb/web && npm run test -w @rb/telegram-bot"
   },
+  "overrides": {
+    "@fastify/static": {
+      "glob": "15.0.21"
+    }
+  },
   "devDependencies": {
     "@types/node": "24.10.1",
     "tsx": "4.23.16",
